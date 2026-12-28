@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Habits</title>
+  <meta name="description" content="Every habit, every day, for 66 days. Missed days stay missed.">
+
+  <!-- Theme follows the time of day. Set it before the page paints so there's no flash.
+       app.js keeps it (and the status bar color) up to date while the app is open. -->
+  <meta name="theme-color" content="#ffd8b0">
+  <script>
+    (function () {
+      var h = new Date().getHours();
+      var part = h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 18 ? 'midday' : 'night';
+      document.documentElement.dataset.theme = part;
+      document.querySelector('meta[name="theme-color"]').content =
+        { morning: '#ffd8b0', midday: '#fff0c9', night: '#242949' }[part];
+    })();
+  </script>
+
+  <!-- Home screen app settings -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Habits">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <header class="top">
+      <div class="top-text">
+        <p class="eyebrow" id="dateLabel"></p>
+        <h1 id="title">Good morning</h1>
+        <p class="summary" id="summary"></p>
+      </div>
+      <button type="button" class="text-btn" id="editToggle">Edit</button>
+    </header>
+
+    <main>
+      <div id="todayView"></div>
+      <div id="progressView" hidden></div>
+      <div id="editView" hidden></div>
+    </main>
+  </div>
+
+  <!-- Add / edit a habit -->
+  <dialog class="sheet" id="habitSheet" aria-labelledby="habitSheetTitle">
+    <form id="habitForm" novalidate>
+      <h2 id="habitSheetTitle" tabindex="-1" autofocus>New habit</h2>
+
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input type="text" id="habitName" maxlength="80" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="e.g. Drink water">
+      </label>
+
+      <fieldset class="field">
+        <legend class="field-label">Time of day</legend>
+        <div class="segmented" id="groupPicker">
+          <input type="radio" name="group" id="g-morning" value="morning"><label for="g-morning">Morning</label>
+          <input type="radio" name="group" id="g-midday" value="midday"><label for="g-midday">Midday</label>
+          <input type="radio" name="group" id="g-night" value="night"><label for="g-night">Night</label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label class="switch-row">
+          <span class="field-label inline">Mission timer</span>
+          <input type="checkbox" class="switch" id="habitTimed" role="switch">
+        </label>
+        <div class="minutes" id="minutesRow">
+          <button type="button" class="step-btn" id="minusBtn" aria-label="Fewer minutes">−</button>
+          <label class="minutes-input">
+            <input type="number" id="habitMinutes" inputmode="numeric" min="1" max="600" step="1" aria-label="Minutes">
+            <span>min</span>
+          </label>
+          <button type="button" class="step-btn" id="plusBtn" aria-label="More minutes">+</button>
+        </div>
+      </div>
+
+      <p class="form-error" id="formError" role="alert"></p>
+
+      <div class="sheet-actions">
+        <button type="button" class="btn danger-text" id="deleteBtn">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn secondary" id="cancelBtn">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Running mission -->
+  <dialog class="sheet" id="missionSheet" aria-labelledby="missionName">
+    <div class="mission">
+      <h2 id="missionName" tabindex="-1" autofocus></h2>
+      <p class="mission-time" id="missionTime">0:00</p>
+      <div class="stack">
+        <button type="button" class="btn primary" id="missionKeep">Keep going</button>
+        <button type="button" class="btn ghost danger-text" id="missionStop">Give up</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- End of a 66-day round -->
+  <dialog class="sheet" id="resultsSheet" aria-labelledby="resultsTitle">
+    <div class="results">
+      <p class="eyebrow" id="resultsRange"></p>
+      <h2 id="resultsTitle" tabindex="-1" autofocus>66 days done</h2>
+      <p class="hero-pct" id="resultsPct"></p>
+      <p class="hero-label" id="resultsCounts"></p>
+      <ul class="result-list" id="resultsList"></ul>
+      <button type="button" class="btn primary" id="resultsClose">Next 66 days</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toastText"></span>
+    <button type="button" class="toast-btn" id="toastBtn" hidden></button>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
