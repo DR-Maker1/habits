@@ -570,11 +570,13 @@ function habitRow(h, today, s) {
   if (running) side = el('span', { class: 'countdown' });
   else if (h.minutes && !done) side = el('span', { class: 'pill' }, formatMinutes(h.minutes));
 
+  const armed = uncheckArmed === h.id;
   const label = [
     h.name,
     done ? 'done today' : running ? 'mission running' : h.minutes ? `${formatMinutes(h.minutes)} mission` : 'not done yet',
     s.pct == null ? 'first day' : `${s.pct}% complete, ${s.missed} missed`,
-  ].join(', ');
+    armed && 'tap again to uncheck',
+  ].filter(Boolean).join(', ');
 
   return el('button', {
     type: 'button',
@@ -588,7 +590,9 @@ function habitRow(h, today, s) {
       el('span', { class: 'name' }, h.name),
       running
         ? el('span', { class: 'meta live' }, 'In progress')
-        : s.pct == null
+        : armed
+          ? el('span', { class: 'meta miss-text' }, 'Tap again to uncheck')
+          : s.pct == null
           ? null
           : el('span', { class: 'meta' }, `${s.pct}%`, s.missed ? ' · ' : '', s.missed ? missText(s.missed) : null),
     ),
@@ -754,10 +758,24 @@ $('#todayView').addEventListener('click', (e) => {
   if (row) tapHabit(row.dataset.id);
 });
 
+/* A finished mission took real time, so one stray tap shouldn't throw it away:
+   the first tap only asks "Tap again to uncheck" for a few seconds. */
+let uncheckArmed = null; // id of the mission waiting for its second tap
+let uncheckTimer = null;
+
+function setUncheckArmed(id) {
+  clearTimeout(uncheckTimer);
+  uncheckArmed = id;
+  if (id) uncheckTimer = setTimeout(() => setUncheckArmed(null), 3000);
+  render();
+}
+
 function tapHabit(id) {
   const h = findHabit(id);
   if (!h) return;
   const today = dayKey();
+  const confirmed = uncheckArmed === id;
+  if (uncheckArmed) setUncheckArmed(null);
 
   if (h.timer) {
     openMission(h);
@@ -765,6 +783,10 @@ function tapHabit(id) {
   }
 
   if (doneOn(h, today)) {
+    if (h.minutes && !confirmed) {
+      setUncheckArmed(id);
+      return;
+    }
     setDone(h, today, false);
     save();
     render();

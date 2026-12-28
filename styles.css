@@ -401,6 +401,7 @@ h1 {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+.meta.miss-text { color: var(--miss); } /* "Tap again to uncheck" */
 
 .live {
   display: inline-flex;
