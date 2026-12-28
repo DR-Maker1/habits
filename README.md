@@ -105,6 +105,23 @@ with no browser bars.
 Open the app once while online so it can save itself for offline use. After that it works with
 no connection.
 
+## iPhone timer (optional)
+
+Web apps can't set the iPhone's Clock timer themselves, so missions can hand their length to a
+one-action Shortcut. Then a real Clock timer rings when the mission ends, even with the phone
+locked or the app closed.
+
+1. Open the **Shortcuts** app and tap **+**.
+2. Tap the name at the top, choose **Rename**, and name it exactly **Habit Timer**.
+3. Search actions for **Start Timer** and add it.
+4. In "Start timer for 30 minutes", tap **30** and pick **Shortcut Input**. Leave it on minutes.
+5. Tap **Done**.
+6. In Habits, tap **Edit** and turn on **iPhone timer**.
+
+Starting a mission now flips to Shortcuts for a moment to start the timer. Tap **◀** in the
+top-left corner to go back. The first time, iPhone may ask to allow opening Shortcuts.
+**Give up** doesn't cancel the Clock timer; stop it from the Lock Screen or the Clock app.
+
 ## Updating the app
 
 Edit the files, then commit and push:
@@ -135,7 +152,8 @@ old format to the new one. Before migrating, the app copies the old data to
 - **Timers survive locking the phone.** A mission stores its end time, not a running clock. If
   it finishes while the phone is locked or the app is closed, you'll see it checked off when you
   reopen the app.
-- **Sound and vibration only play if the app is open on screen** when the mission ends. Web apps
+- **Sound and vibration only play if the app is open on screen** when the mission ends
+  (unless the iPhone timer above is on). Web apps
   can't run in the background or schedule alerts. On iPhone, the chime is silenced when the
   ringer switch is on silent, and iPhones don't allow vibration from web apps (Android does).
 - **Missions that run past midnight** count for the day they were started.

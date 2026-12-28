@@ -572,6 +572,13 @@ h1 {
   box-shadow: var(--shadow);
 }
 
+.name-card.setting-card { margin-top: 12px; padding-top: 6px; }
+.setting-note {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .edit-note {
   margin-top: 32px;
   font-size: 13px;

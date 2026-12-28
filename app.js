@@ -166,9 +166,11 @@ function makeHabit(name, group, minutes, added = dayKey()) {
    3. update clean() to the new shape.
    Before migrating, the old data is copied to `habits.v1.backup-v<old version>`, so progress
    can always be recovered. Never rename STORAGE_KEY: that would strand the saved data. */
-const DATA_VERSION = 3;
+const DATA_VERSION = 4;
 
 const MIGRATIONS = {
+  // v3 → v4: phone timer setting (off until the "Habit Timer" shortcut is set up).
+  3: (d) => ({ ...d, phoneTimer: false }),
   // v2 → v3: night mode setting (off, so the theme keeps following the time of day).
   2: (d) => ({ ...d, nightMode: false }),
   // v1 → v2: the shared 66-day round. The round starts on the first day anything was checked,
@@ -210,6 +212,7 @@ function defaultState() {
     version: DATA_VERSION,
     name: DEFAULT_NAME,
     nightMode: false,                 // true: night theme all day
+    phoneTimer: false,                // true: missions also start an iPhone Clock timer via Shortcuts
     round: { start: today },          // day 1 of the current 66-day round
     habits: STARTING_HABITS.map(([n, g, m]) => makeHabit(n, g, m, today)),
     removed: [],                      // habits deleted this round: their past days still count
@@ -255,7 +258,8 @@ function clean(data) {
 
   const name = typeof data.name === 'string' ? data.name.trim().slice(0, 40) : DEFAULT_NAME;
   const nightMode = data.nightMode === true;
-  return { version: DATA_VERSION, name, nightMode, round: { start }, habits: normalize(habits), removed, rounds, resultToShow };
+  const phoneTimer = data.phoneTimer === true;
+  return { version: DATA_VERSION, name, nightMode, phoneTimer, round: { start }, habits: normalize(habits), removed, rounds, resultToShow };
 }
 
 function load() {
@@ -697,6 +701,14 @@ function renderEdit() {
     el('input', { type: 'text', id: 'nameInput', value: state.name, maxlength: '40', autocomplete: 'given-name', enterkeyhint: 'done' }),
   ));
 
+  page.append(el('div', { class: 'name-card setting-card' },
+    el('label', { class: 'switch-row' },
+      el('span', { class: 'field-label inline' }, 'iPhone timer'),
+      el('input', { type: 'checkbox', class: 'switch', id: 'phoneTimerInput', role: 'switch', checked: state.phoneTimer }),
+    ),
+    el('p', { class: 'setting-note' }, `Missions also start a Clock timer with the “${SHORTCUT_NAME}” shortcut.`),
+  ));
+
 }
 
 function editRow(h, { canUp, canDown }) {
@@ -771,6 +783,7 @@ function tapHabit(id) {
     save();
     render();
     tick();
+    if (state.phoneTimer) startPhoneTimer(h.minutes);
     return;
   }
 
@@ -785,6 +798,15 @@ function tapHabit(id) {
    phone is locked or the app is closed. Whenever the app is looked at, any
    mission whose end time has passed is checked off (for the day it started).
    There is no way to finish early: the time has to be put in. */
+
+/* iPhone timer: web apps can't set the Clock timer themselves, so a mission hands its length to
+   a Shortcut the user made once ("Habit Timer": one Start Timer action set to Shortcut Input
+   minutes). That timer rings like any Clock timer, even with the phone locked or the app closed. */
+const SHORTCUT_NAME = 'Habit Timer';
+
+function startPhoneTimer(minutes) {
+  location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_NAME)}&input=text&text=${minutes}`;
+}
 
 function settleTimers() {
   const now = Date.now();
@@ -804,8 +826,9 @@ function settleTimers() {
   render();
   for (const f of finished) flashDone(f.h.id, 'Mission complete ✓');
 
-  // Only chime if we caught the finish live (not when reopening the app later).
-  if (document.visibilityState === 'visible' && finished.some((f) => f.late < 5000)) celebrate();
+  // Only chime if we caught the finish live (not when reopening the app later),
+  // and not when the iPhone's own timer is about to ring for it.
+  if (!state.phoneTimer && document.visibilityState === 'visible' && finished.some((f) => f.late < 5000)) celebrate();
 }
 
 let tickTimer = null;
@@ -900,6 +923,11 @@ $('#editView').addEventListener('click', (e) => {
 });
 
 $('#editView').addEventListener('change', (e) => {
+  if (e.target.id === 'phoneTimerInput') {
+    state.phoneTimer = e.target.checked;
+    save();
+    return;
+  }
   if (e.target.id !== 'nameInput') return;
   state.name = e.target.value.trim().replace(/\s+/g, ' ').slice(0, 40);
   save();
