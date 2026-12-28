@@ -6,13 +6,14 @@
   <title>Habits</title>
   <meta name="description" content="Every habit, every day, for 66 days. Missed days stay missed.">
 
-  <!-- Theme follows the time of day. Set it before the page paints so there's no flash.
-       app.js keeps it (and the status bar color) up to date while the app is open. -->
+  <!-- Theme follows the time of day, or stays on night when night mode is on. Set it before
+       the page paints so there's no flash. app.js keeps it (and the status bar color) up to date. -->
   <meta name="theme-color" content="#ffd8b0">
   <script>
     (function () {
       var h = new Date().getHours();
       var part = h >= 5 && h < 12 ? 'morning' : h >= 12 && h < 18 ? 'midday' : 'night';
+      try { if (JSON.parse(localStorage.getItem('habits.v1')).nightMode === true) part = 'night'; } catch (e) {}
       document.documentElement.dataset.theme = part;
       document.querySelector('meta[name="theme-color"]').content =
         { morning: '#ffd8b0', midday: '#fff0c9', night: '#242949' }[part];
@@ -38,7 +39,10 @@
         <h1 id="title">Good morning</h1>
         <p class="summary" id="summary"></p>
       </div>
-      <button type="button" class="text-btn" id="editToggle">Edit</button>
+      <div class="top-actions">
+        <button type="button" class="round-btn" id="nightToggle" aria-pressed="false" aria-label="Night mode" title="Night mode"></button>
+        <button type="button" class="text-btn" id="editToggle">Edit</button>
+      </div>
     </header>
 
     <main>

@@ -255,6 +255,33 @@ h1 {
   color: var(--on-accent);
 }
 
+.top-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+/* Night mode: a round moon button, filled in when it's on. */
+.round-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+  transition: transform .15s var(--ease);
+}
+.round-btn:active { transform: scale(.92); }
+.round-btn svg { width: 21px; height: 21px; }
+.round-btn.is-active {
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  color: var(--on-accent);
+}
+.round-btn.is-active svg { fill: currentColor; }
+
 /* ---------- Groups ---------- */
 .group + .group { margin-top: 28px; }
 

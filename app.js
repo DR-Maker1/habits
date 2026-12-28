@@ -132,16 +132,17 @@ function partOfDay(d = new Date()) {
 }
 
 const STATUS_BAR = { morning: '#ffd8b0', midday: '#fff0c9', night: '#242949' };
-let themePart = null;
+let themePart = null; // part of the day the screen was last drawn for
 
-/** Switch the color theme when the part of the day changes. Returns true if it changed. */
+/** Color theme: the part of the day, or night all day when night mode is on. */
 function applyTheme() {
-  const part = partOfDay();
-  if (part === themePart) return false;
-  themePart = part;
-  document.documentElement.dataset.theme = part;
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', STATUS_BAR[part]);
-  return true;
+  themePart = partOfDay();
+  const theme = state.nightMode ? 'night' : themePart;
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', STATUS_BAR[theme]);
+  const btn = $('#nightToggle');
+  btn.setAttribute('aria-pressed', String(state.nightMode));
+  btn.classList.toggle('is-active', state.nightMode);
 }
 
 function greeting() {
@@ -165,9 +166,11 @@ function makeHabit(name, group, minutes, added = dayKey()) {
    3. update clean() to the new shape.
    Before migrating, the old data is copied to `habits.v1.backup-v<old version>`, so progress
    can always be recovered. Never rename STORAGE_KEY: that would strand the saved data. */
-const DATA_VERSION = 2;
+const DATA_VERSION = 3;
 
 const MIGRATIONS = {
+  // v2 → v3: night mode setting (off, so the theme keeps following the time of day).
+  2: (d) => ({ ...d, nightMode: false }),
   // v1 → v2: the shared 66-day round. The round starts on the first day anything was checked,
   // so every day already recorded still counts.
   1: (d) => {
@@ -206,6 +209,7 @@ function defaultState() {
   return {
     version: DATA_VERSION,
     name: DEFAULT_NAME,
+    nightMode: false,                 // true: night theme all day
     round: { start: today },          // day 1 of the current 66-day round
     habits: STARTING_HABITS.map(([n, g, m]) => makeHabit(n, g, m, today)),
     removed: [],                      // habits deleted this round: their past days still count
@@ -250,7 +254,8 @@ function clean(data) {
   const resultToShow = Number.isInteger(data.resultToShow) && rounds[data.resultToShow] ? data.resultToShow : null;
 
   const name = typeof data.name === 'string' ? data.name.trim().slice(0, 40) : DEFAULT_NAME;
-  return { version: DATA_VERSION, name, round: { start }, habits: normalize(habits), removed, rounds, resultToShow };
+  const nightMode = data.nightMode === true;
+  return { version: DATA_VERSION, name, nightMode, round: { start }, habits: normalize(habits), removed, rounds, resultToShow };
 }
 
 function load() {
@@ -875,6 +880,15 @@ $('#resultsSheet').addEventListener('close', () => {
 /* ---------- Edit mode ---------- */
 
 $('#editToggle').addEventListener('click', () => show(view === 'today' ? 'edit' : 'today'));
+
+/* ---------- Night mode ---------- */
+
+$('#nightToggle').append(icon('night'));
+$('#nightToggle').addEventListener('click', () => {
+  state.nightMode = !state.nightMode;
+  save();
+  applyTheme();
+});
 
 $('#editView').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-action]');

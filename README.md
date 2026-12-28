@@ -2,7 +2,8 @@
 
 A strict, offline habit tracker you can install on your phone's home screen, with a warm look
 that follows the time of day: sunrise oranges in the morning (5am–noon), bright daylight in the
-afternoon (noon–6pm), and deep navy with amber at night (6pm–5am). It greets you by name (change
+afternoon (noon–6pm), and deep navy with amber at night (6pm–5am). Tap the moon button to
+keep night mode on all day. It greets you by name (change
 it under **Edit**), puts the current part of the day first, and gives a small glow when you
 check something off.
 Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
