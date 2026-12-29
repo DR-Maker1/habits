@@ -86,6 +86,11 @@ const UNITS = ['reps', 'leg', 'sec'];         // reps, reps per leg, seconds
 const REST_CHOICES = [60, 90, 120, 150, 180]; // seconds, for a fixed rest
 const REST_STRAIGHT = 90; // automatic rest after a straight set…
 const REST_SUPERSET = 60; // …and after a round of a superset
+const PROTEIN_TARGET = 150;    // grams a day, until changed in Edit
+const PROTEIN_MIN = 10;
+const PROTEIN_MAX = 500;
+const PROTEIN_ADD_MAX = 300;   // the most one custom add takes
+const PROTEIN_ADDS = [20, 30, 45];
 const MAIN_LIFTS = [['Bench press', 'Bench'], ['Back squat', 'Squat'], ['Overhead press', 'OHP'], ['Trap bar deadlift', 'Deadlift']];
 
 const ICONS = {
@@ -343,9 +348,11 @@ function makeProgram() {
    3. update clean() to the new shape.
    Before migrating, the old data is copied to `habits.v1.backup-v<old version>`, so progress
    can always be recovered. Never rename STORAGE_KEY: that would strand the saved data. */
-const DATA_VERSION = 7;
+const DATA_VERSION = 8;
 
 const MIGRATIONS = {
+  // v7 → v8: daily protein counter (150 g target, nothing logged yet). Nothing existing changes.
+  7: (d) => ({ ...d, protein: { target: PROTEIN_TARGET, days: {} } }),
   // v6 → v7: busy-gym program (straight sets by default, fewer supersets), automatic rest times,
   // and saved swaps. Logged workouts aren't touched.
   6: (d) => ({ ...d, program: Array.isArray(d.program) ? relayoutProgram(d.program) : makeProgram() }),
@@ -443,6 +450,7 @@ function defaultState() {
     weights: {},                      // { day: pounds }
     program: makeProgram(),           // Gym sessions
     workouts: {},                     // { day: workout log }, see cleanWorkouts()
+    protein: { target: PROTEIN_TARGET, days: {} }, // see cleanProtein()
     resultsToShow: [],                // ids of habits whose 66 days just ended (shown once)
     removed: [],                      // deleted habits, kept for the record
     oldRounds: [],                    // results of the shared rounds used before v5
@@ -476,6 +484,20 @@ function cleanMakeups(map) {
 const count = (n) => (Number.isFinite(Number(n)) && Number(n) >= 0 ? Math.round(Number(n)) : 0);
 
 const whole = (v, lo, hi, fallback) => (Number.isInteger(v) && v >= lo && v <= hi ? v : fallback);
+
+/** Protein: { target (grams a day), days: { day: { g: [each amount added, in order], target } } }.
+    Each day keeps the target it had, so changing the target never rewrites past days. */
+function cleanProtein(p) {
+  const target = whole(p && p.target, PROTEIN_MIN, PROTEIN_MAX, PROTEIN_TARGET);
+  const days = {};
+  const saved = p && p.days && typeof p.days === 'object' ? p.days : {};
+  for (const [day, rec] of Object.entries(saved)) {
+    if (!isDayKey(day) || !rec || !Array.isArray(rec.g)) continue;
+    const g = rec.g.filter((n) => Number.isInteger(n) && n > 0 && n <= PROTEIN_ADD_MAX).slice(0, 100);
+    if (g.length) days[day] = { g, target: whole(rec.target, PROTEIN_MIN, PROTEIN_MAX, target) };
+  }
+  return { target, days };
+}
 const nearestRest = (v) => REST_CHOICES.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
 
 function cleanExercise(x) {
@@ -611,6 +633,7 @@ function clean(data) {
     weights,
     program: cleanProgram(data.program),
     workouts: cleanWorkouts(data.workouts),
+    protein: cleanProtein(data.protein),
     resultsToShow,
     removed: Array.isArray(data.removed) ? data.removed.filter((h) => h && typeof h === 'object') : [],
     oldRounds: Array.isArray(data.oldRounds) ? data.oldRounds.filter((r) => r && isDayKey(r.start)) : [],
@@ -970,7 +993,7 @@ const isDue = (h, today) => isScheduled(h, today);
 function renderToday() {
   const today = dayKey();
   const page = $('#todayView');
-  page.replaceChildren();
+  page.replaceChildren(proteinCard(today));
 
   const items = state.habits.map((h) => todayItem(h, today)).filter(Boolean);
 
@@ -1111,6 +1134,99 @@ function makeupRow(h, info) {
   );
 }
 
+/* Protein: a running total for the day, filling toward the target. No food logging, just grams. */
+
+const proteinTotal = (rec) => (rec ? rec.g.reduce((a, b) => a + b, 0) : 0);
+/** A day's target: today's follows the setting; past days keep the one they had. */
+const proteinTarget = (day, rec) => (day === dayKey() || !rec ? state.protein.target : rec.target);
+let proteinShown = null; // how full the bar was last drawn, so it can slide to the new amount
+
+function proteinCard(today) {
+  const rec = state.protein.days[today];
+  const total = proteinTotal(rec);
+  const target = state.protein.target;
+  const done = total >= target;
+  const fill = Math.min(1, total / target);
+  const last = rec ? rec.g[rec.g.length - 1] : null;
+
+  const bar = el('i');
+  bar.style.setProperty('--p', String(proteinShown == null ? fill : proteinShown));
+  if (proteinShown != null && proteinShown !== fill) {
+    requestAnimationFrame(() => requestAnimationFrame(() => bar.style.setProperty('--p', String(fill))));
+  }
+  proteinShown = fill;
+
+  return el('section', { class: `protein${done ? ' is-done' : ''}`, 'data-id': 'protein', 'aria-label': 'Protein today' },
+    el('span', { class: 'check', 'aria-hidden': 'true' }, done ? icon('check') : null),
+    el('span', { class: 'body' },
+      el('span', { class: 'name' }, 'Protein'),
+      el('span', { class: 'meta' }, done
+        ? `${total} g · target hit`
+        : `${total} / ${target} g${total ? ` · ${target - total} g to go` : ''}`),
+    ),
+    el('span', { class: 'side' }, last
+      ? el('button', { type: 'button', class: 'undo-btn', 'data-protein': 'undo', 'aria-label': `Undo the last ${last} grams` }, `Undo +${last}g`)
+      : null),
+    el('span', {
+      class: 'protein-bar', role: 'progressbar', 'aria-label': 'Protein toward target',
+      'aria-valuemin': '0', 'aria-valuemax': String(target), 'aria-valuenow': String(Math.min(total, target)),
+    }, bar),
+    el('div', { class: 'protein-adds' },
+      ...PROTEIN_ADDS.map((g) => el('button', { type: 'button', class: 'add-chip', 'data-protein': String(g), 'aria-label': `Add ${g} grams` }, `+${g}g`)),
+      el('button', { type: 'button', class: 'add-chip', 'data-protein': 'custom' }, 'Custom'),
+    ),
+  );
+}
+
+function addProtein(grams) {
+  const day = dayKey();
+  const rec = state.protein.days[day] || (state.protein.days[day] = { g: [], target: state.protein.target });
+  const before = proteinTotal(rec);
+  rec.g.push(grams);
+  rec.target = state.protein.target;
+  save();
+  render();
+  // Crossing the target gets the same little reward as checking off a habit.
+  if (before < rec.target && before + grams >= rec.target) flashDone('protein', 'Target hit ✓');
+}
+
+function undoProtein() {
+  const day = dayKey();
+  const rec = state.protein.days[day];
+  if (!rec || !rec.g.length) return;
+  const grams = rec.g.pop();
+  if (!rec.g.length) delete state.protein.days[day];
+  save();
+  render();
+  toast(`Removed ${grams}g`);
+}
+
+/* Custom amount sheet */
+
+const proteinSheet = $('#proteinSheet');
+const proteinInput = $('#proteinValue');
+
+function openProteinSheet() {
+  proteinInput.value = '';
+  $('#proteinError').textContent = '';
+  proteinSheet.showModal();
+  proteinInput.focus();
+}
+
+$('#proteinForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const grams = Number(proteinInput.value.trim());
+  if (!Number.isInteger(grams) || grams < 1 || grams > PROTEIN_ADD_MAX) {
+    $('#proteinError').textContent = `Enter whole grams, 1 to ${PROTEIN_ADD_MAX}.`;
+    proteinInput.focus();
+    return;
+  }
+  proteinSheet.close();
+  addProtein(grams);
+});
+
+$('#proteinCancel').addEventListener('click', () => proteinSheet.close());
+
 /** Update countdown text and progress rings without rebuilding the list. */
 function updateCountdowns() {
   const now = Date.now();
@@ -1143,6 +1259,8 @@ function renderProgress() {
   if (state.habits.some((h) => h.kind === 'weight') || Object.keys(state.weights).length) {
     page.append(weightCard(today));
   }
+
+  page.append(proteinWeekCard(today));
 
   if (state.habits.some((h) => h.workout) || Object.keys(state.workouts).length) {
     page.append(liftCard());
@@ -1343,6 +1461,38 @@ function weightChart(weeks) {
   });
 }
 
+/* Protein: days this week at the target, and the average on days anything was logged. */
+
+function proteinWeekCard(today) {
+  const days = Array.from({ length: 7 }, (_, i) => shiftDay(weekOf(today), i));
+  const info = days.map((day) => {
+    const rec = state.protein.days[day];
+    const total = proteinTotal(rec);
+    return { day, total, hit: total > 0 && total >= proteinTarget(day, rec), future: day > today };
+  });
+  const hits = info.filter((d) => d.hit).length;
+  const logged = info.filter((d) => d.total > 0);
+  const avg = logged.length ? Math.round(logged.reduce((a, d) => a + d.total, 0) / logged.length) : null;
+
+  return el('section', { class: 'weight-card protein-card' },
+    el('p', { class: 'eyebrow' }, 'Protein · this week'),
+    el('p', { class: 'weight-avg' }, String(hits),
+      el('span', { class: 'unit' }, ` ${hits === 1 ? 'day' : 'days'} at target`)),
+    el('p', { class: 'weight-change' }, avg == null
+      ? 'Nothing logged yet this week'
+      : `Avg ${avg} g a day · ${logged.length} ${logged.length === 1 ? 'day' : 'days'} logged`),
+    el('ul', { class: 'protein-week', 'aria-label': 'Protein each day this week' },
+      ...info.map((d) => el('li', {
+        class: [d.hit ? 'hit' : d.total ? 'some' : '', d.future && 'future', d.day === today && 'today'].filter(Boolean).join(' '),
+        'aria-label': `${WEEKDAYS_LONG[weekday(d.day)]}: ${d.future ? 'still to come' : d.total ? `${d.total} grams${d.hit ? ', target hit' : ''}` : 'nothing logged'}`,
+        title: d.total ? `${d.total} g` : '',
+      },
+        el('span', { class: 'dot', 'aria-hidden': 'true' }, d.hit ? icon('check') : null),
+        el('span', { class: 'day', 'aria-hidden': 'true' }, WEEKDAYS[weekday(d.day)].slice(0, 1)),
+      ))),
+  );
+}
+
 /* Main lifts: the heaviest set of each session, over time. */
 
 let liftPick = 0; // which of MAIN_LIFTS the Progress tab shows
@@ -1448,6 +1598,16 @@ function renderEdit() {
     el('p', { class: 'setting-note' }, `Missions also start a Clock timer with the “${SHORTCUT_NAME}” shortcut.`),
   ));
 
+  page.append(el('label', { class: 'name-card setting-card target-card' },
+    el('span', { class: 'field-label inline' }, 'Protein target'),
+    el('span', { class: 'grams-input' },
+      el('input', {
+        type: 'number', id: 'proteinTargetInput', inputmode: 'numeric', min: String(PROTEIN_MIN), max: String(PROTEIN_MAX),
+        step: '5', value: String(state.protein.target), enterkeyhint: 'done', 'aria-label': 'Protein target in grams a day',
+      }),
+      el('span', { 'aria-hidden': 'true' }, 'g')),
+  ));
+
 }
 
 function editRow(h, { canUp, canDown }) {
@@ -1530,9 +1690,10 @@ function moveBlock(sessionId, i, dir) {
 }
 
 /** The little reward: the check pops, a ring ripples out and the card glows.
-    Missions also show "Mission complete" in place of their stats for a moment. */
+    Missions also show "Mission complete" in place of their stats for a moment
+    (and the protein card "Target hit"). */
 function flashDone(id, label) {
-  const row = document.querySelector(`.habit[data-id="${CSS.escape(id)}"]`);
+  const row = document.querySelector(`#todayView [data-id="${CSS.escape(id)}"]`);
   if (!row) return;
   row.classList.add('just-done');
   if (label) row.querySelector('.meta').replaceChildren(el('span', { class: 'complete-label' }, label));
@@ -1546,6 +1707,14 @@ function flashDone(id, label) {
 /* ---------- Today: tapping ---------- */
 
 $('#todayView').addEventListener('click', (e) => {
+  const protein = e.target.closest('[data-protein]');
+  if (protein) {
+    const what = protein.dataset.protein;
+    if (what === 'undo') undoProtein();
+    else if (what === 'custom') openProteinSheet();
+    else addProtein(Number(what));
+    return;
+  }
   const row = e.target.closest('.habit');
   if (row) tapHabit(row.dataset.id, row.dataset.makeup || null);
 });
@@ -2329,6 +2498,18 @@ $('#editView').addEventListener('click', (e) => {
 });
 
 $('#editView').addEventListener('change', (e) => {
+  if (e.target.id === 'proteinTargetInput') {
+    const grams = Math.round(Number(e.target.value));
+    if (grams >= PROTEIN_MIN && grams <= PROTEIN_MAX) {
+      state.protein.target = grams;
+      const rec = state.protein.days[dayKey()];
+      if (rec) rec.target = grams; // today follows the new target; past days keep theirs
+      save();
+      toast(`Protein target: ${grams} g`);
+    }
+    e.target.value = String(state.protein.target); // a number out of range goes back
+    return;
+  }
   if (e.target.id === 'phoneTimerInput') {
     state.phoneTimer = e.target.checked;
     save();

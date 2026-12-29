@@ -272,6 +272,23 @@
     </form>
   </dialog>
 
+  <!-- Protein: a custom amount -->
+  <dialog class="sheet" id="proteinSheet" aria-labelledby="proteinTitle">
+    <form id="proteinForm" novalidate>
+      <h2 id="proteinTitle">Add protein</h2>
+      <label class="weight-input">
+        <input type="text" id="proteinValue" inputmode="numeric" autocomplete="off" enterkeyhint="done" aria-label="Protein in grams" placeholder="0">
+        <span>g</span>
+      </label>
+      <p class="form-error" id="proteinError" role="alert"></p>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn secondary" id="proteinCancel">Cancel</button>
+        <button type="submit" class="btn primary">Add</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- A habit's 66 days are over -->
   <dialog class="sheet" id="resultsSheet" aria-labelledby="resultsTitle">
     <div class="results">

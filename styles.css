@@ -423,10 +423,10 @@ h1 {
 }
 
 /* ---------- Completion moment ---------- */
-.habit.just-done { animation: card-glow .9s var(--ease); }
-.habit.just-done .check { animation: pop .55s var(--spring); }
-.habit.just-done .check svg { animation: tick-in .4s .08s var(--ease) both; }
-.habit.just-done .check::before {
+.just-done { animation: card-glow .9s var(--ease); }
+.just-done .check { animation: pop .55s var(--spring); }
+.just-done .check svg { animation: tick-in .4s .08s var(--ease) both; }
+.just-done .check::before {
   content: "";
   position: absolute;
   inset: -3px;
@@ -925,7 +925,8 @@ details.past summary::-webkit-details-marker { display: none; }
   font-size: 17px;
   pointer-events: none;
 }
-#weightForm .form-error { margin-top: 10px; }
+#weightForm .form-error,
+#proteinForm .form-error { margin-top: 10px; }
 
 /* ---------- Progress: weight ---------- */
 .weight-card {
@@ -1298,6 +1299,122 @@ p.ex-target { margin-top: 2px; }
   margin-bottom: 18px;
   padding: 0; /* not the padding sheet forms get */
 }
+
+/* ---------- Today: protein ---------- */
+.protein {
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  grid-template-areas:
+    "check body side"
+    "bar   bar  bar"
+    "adds  adds adds";
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 12px;
+  margin-bottom: 28px;
+  padding: 14px 16px 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.protein.is-done { background: var(--done-bg); }
+.protein-bar {
+  grid-area: bar;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+  overflow: hidden;
+}
+.protein-bar i {
+  display: block;
+  height: 100%;
+  width: calc(var(--p, 0) * 100%);
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+  transition: width .5s var(--ease);
+}
+.protein-adds {
+  grid-area: adds;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.add-chip {
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-2);
+  font-size: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: transform .15s var(--ease);
+}
+.add-chip:active { transform: scale(.94); }
+.undo-btn {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Edit: protein target */
+.name-card.target-card { padding: 10px 16px; }
+.target-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.grams-input { position: relative; flex: none; width: 116px; }
+.grams-input input[type="number"] {
+  min-height: 44px;
+  padding: 0 34px 0 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  -moz-appearance: textfield;
+}
+.grams-input input::-webkit-inner-spin-button,
+.grams-input input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.grams-input span {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* Progress: protein this week, one dot per day */
+.protein-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  margin-top: 14px;
+  text-align: center;
+}
+.protein-week .dot {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin: 0 auto 4px;
+  border-radius: 50%;
+  background: var(--track);
+}
+.protein-week .dot svg { width: 16px; height: 16px; }
+.protein-week .hit .dot {
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  color: var(--on-accent);
+}
+.protein-week .some .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--accent); }
+.protein-week .future .dot { opacity: .45; }
+.protein-week .day { font-size: 12px; font-weight: 600; color: var(--muted); }
+.protein-week .today .day { color: var(--accent-ink); }
 
 /* ---------- Toast ---------- */
 .toast {

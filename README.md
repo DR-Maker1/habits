@@ -35,10 +35,15 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
   alternatives (or a new one) for today. The sets are saved under the original exercise, and
   "Last" and the add-weight note compare it with the last time you did that same alternative.
 - **Weigh in** (Morning) opens a quick input for your weight in pounds; saving checks it off.
+- **Protein** sits at the top of Today: a bar filling toward your daily target (150 g, change it
+  under **Edit**). Tap **+20g**, **+30g**, **+45g** or **Custom**; **Undo** takes back the last
+  amount. Reaching the target gets the same glow and check as finishing a habit. It starts at
+  zero every day. No food logging, just grams.
 - **Today's checklist** grouped into Morning, Midday and Night. In the last 3 hours before
   midnight, a red "Day locks in …" warning appears if anything due today is still unchecked.
 - **Progress tab:** this week's average weight, the change from last week's average, a line chart
-  of weekly averages, the top set over time for Bench press, Back squat, Overhead press and Trap
+  of weekly averages, how many days this week you hit your protein target (with your average on
+  the days you logged any), the top set over time for Bench press, Back squat, Overhead press and Trap
   bar deadlift, and each habit's 66-day % with its day strip (green = done, red = missed,
   faded = not scheduled).
 - **Missions.** Habits with a duration start a countdown when tapped and check themselves off
@@ -57,6 +62,7 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
 | A running mission | **Keep going** or **Give up** (not done) |
 | A checked habit | Unchecked (today only), with an **Undo** button for a few seconds. Missions ask for a second tap first |
 | **Weigh in** | Enter today's weight; saving checks it off. Tap again to change or remove it |
+| **+20g / +30g / +45g / Custom** (Protein) | Adds to today's protein. **Undo** removes the last one |
 | A **Makeup** (weekends) | Starts the makeup mission; when it ends, the missed session counts as done |
 | **Gym** | Starts the 60-minute mission and opens the workout. **Close** leaves it running; tap Gym again to come back |
 | ✓ next to a set | Logs it and starts the rest countdown. Tap a logged ✓ again to undo it |
@@ -191,3 +197,4 @@ old format to the new one. Before migrating, the app copies the old data to
   exercise in the program never erases what you logged. The main-lift chart finds lifts by name,
   and leaves out days the lift was swapped for something else.
 - **The rest chime** only plays while the app is open on screen, like the mission chime.
+- **Each day keeps the protein target it had**, so changing the target only affects today on.
