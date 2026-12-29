@@ -21,17 +21,27 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
   you see the final % and can start a new 66 days (right away, or later from Progress).
 - **Gym** is a 60-minute mission on Mon, Tue, Thu and Fri. On Saturday and Sunday, if a session
   that week was missed, an optional **Makeup** shows up; finishing it counts as the missed session.
+- **Workout log.** Tapping Gym starts the mission and opens that day's session (Mon Upper A,
+  Tue Lower A, Thu Upper B, Fri Lower B; a makeup opens the session that was missed), with the
+  mission countdown on top. Supersets share a card. Each set gets pounds and reps, with what you
+  did for that set last time beside it. ✓ logs the set (empty boxes take the gray numbers shown
+  in them) and starts a rest countdown: 1:00 by default, 2:30 for Back squat and Trap bar
+  deadlift. In a superset the rest starts once both exercises have that set logged. When every
+  set hit the top of its range last time, the exercise shows **↑ Add 5 lb** (upper body) or
+  **↑ Add 5–10 lb** (lower body). **Finish workout** checks Gym off even with time left.
 - **Weigh in** (Morning) opens a quick input for your weight in pounds; saving checks it off.
 - **Today's checklist** grouped into Morning, Midday and Night. In the last 3 hours before
   midnight, a red "Day locks in …" warning appears if anything due today is still unchecked.
 - **Progress tab:** this week's average weight, the change from last week's average, a line chart
-  of weekly averages, and each habit's 66-day % with its day strip (green = done, red = missed,
+  of weekly averages, the top set over time for Bench press, Back squat, Overhead press and Trap
+  bar deadlift, and each habit's 66-day % with its day strip (green = done, red = missed,
   faded = not scheduled).
 - **Missions.** Habits with a duration start a countdown when tapped and check themselves off
   when time is up. There's no finishing early, only **Give up**. A finished mission needs a second
   tap to uncheck. Habits without a duration check off instantly.
 - **Edit** to add, rename, delete, reorder (↑ ↓), move between groups, pick days, and set or remove
-  a duration.
+  a duration. Under **Gym program**, open a session to add, rename, remove or reorder exercises
+  and change sets, rep ranges, rest and supersets.
 
 ## How to use it
 
@@ -43,6 +53,10 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
 | A checked habit | Unchecked (today only), with an **Undo** button for a few seconds. Missions ask for a second tap first |
 | **Weigh in** | Enter today's weight; saving checks it off. Tap again to change or remove it |
 | A **Makeup** (weekends) | Starts the makeup mission; when it ends, the missed session counts as done |
+| **Gym** | Starts the 60-minute mission and opens the workout. **Close** leaves it running; tap Gym again to come back |
+| ✓ next to a set | Logs it and starts the rest countdown. Tap a logged ✓ again to undo it |
+| **Finish workout** | Gym is done for the day, with an **Undo** button for a few seconds |
+| **Give up** / **Uncheck** (workout) | Stops the mission, or unchecks a finished Gym. Takes a second tap; logged sets stay |
 | **Today / Progress** (bottom) | Switch between the checklist and your progress |
 | **Edit** | Add / change habits. ↑ ↓ reorder; at the top or bottom of a group they hop into the next group |
 
@@ -167,3 +181,6 @@ old format to the new one. Before migrating, the app copies the old data to
 - The day locks at **local midnight** on your phone.
 - **Weights stay on the phone** with the rest of your data. Progress shows weekly averages,
   not daily numbers.
+- **Workouts are saved per day** and keep their exercise names, so renaming or removing an
+  exercise in the program never erases what you logged. The main-lift chart finds lifts by name.
+- **The rest chime** only plays while the app is open on screen, like the mission chime.

@@ -145,6 +145,108 @@
     </form>
   </dialog>
 
+  <!-- Gym workout: that day's session, with the mission timer on top -->
+  <dialog class="sheet workout" id="workoutSheet" aria-labelledby="workoutTitle">
+    <header class="workout-top">
+      <div class="workout-bar">
+        <button type="button" class="text-btn" id="workoutClose">Close</button>
+        <button type="button" class="btn danger-text" id="workoutQuit">Give up</button>
+      </div>
+      <div class="workout-head">
+        <div>
+          <p class="eyebrow" id="workoutDay"></p>
+          <h2 id="workoutTitle" tabindex="-1" autofocus></h2>
+        </div>
+        <p class="workout-time" id="workoutTime" role="timer"></p>
+      </div>
+      <div class="workout-progress" id="workoutProgress" aria-hidden="true"><i></i></div>
+    </header>
+    <div class="workout-body" id="workoutBody"></div>
+    <footer class="workout-foot">
+      <div class="rest" id="restBar" hidden>
+        <span class="rest-label">Rest</span>
+        <span class="rest-time" id="restTime" role="timer">1:00</span>
+        <span class="spacer"></span>
+        <button type="button" class="rest-skip" id="restSkip">Skip</button>
+      </div>
+      <button type="button" class="btn primary" id="workoutFinish">Finish workout</button>
+    </footer>
+  </dialog>
+
+  <!-- Add / edit an exercise in the Gym program -->
+  <dialog class="sheet" id="exerciseSheet" aria-labelledby="exerciseSheetTitle">
+    <form id="exerciseForm" novalidate>
+      <h2 id="exerciseSheetTitle" tabindex="-1" autofocus>New exercise</h2>
+
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input type="text" id="exName" maxlength="60" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="e.g. Bench press">
+      </label>
+
+      <div class="field">
+        <span class="field-label">Sets</span>
+        <div class="minutes stepper">
+          <button type="button" class="step-btn" id="setsMinus" aria-label="Fewer sets">−</button>
+          <label class="minutes-input">
+            <input type="number" id="exSets" inputmode="numeric" min="1" max="10" step="1" aria-label="Sets">
+            <span>sets</span>
+          </label>
+          <button type="button" class="step-btn" id="setsPlus" aria-label="More sets">+</button>
+        </div>
+      </div>
+
+      <fieldset class="field">
+        <legend class="field-label">Target</legend>
+        <div class="range">
+          <input type="number" id="exMin" inputmode="numeric" min="1" max="999" aria-label="Low end of the range">
+          <span>to</span>
+          <input type="number" id="exMax" inputmode="numeric" min="1" max="999" aria-label="Top of the range">
+        </div>
+        <div class="segmented range-unit" id="unitPicker">
+          <input type="radio" name="unit" id="u-reps" value="reps"><label for="u-reps">Reps</label>
+          <input type="radio" name="unit" id="u-leg" value="leg"><label for="u-leg">Per leg</label>
+          <input type="radio" name="unit" id="u-sec" value="sec"><label for="u-sec">Seconds</label>
+        </div>
+      </fieldset>
+
+      <fieldset class="field">
+        <legend class="field-label">Rest after a set</legend>
+        <div class="segmented five" id="restPicker">
+          <input type="radio" name="rest" id="r-60" value="60"><label for="r-60">1:00</label>
+          <input type="radio" name="rest" id="r-90" value="90"><label for="r-90">1:30</label>
+          <input type="radio" name="rest" id="r-120" value="120"><label for="r-120">2:00</label>
+          <input type="radio" name="rest" id="r-150" value="150"><label for="r-150">2:30</label>
+          <input type="radio" name="rest" id="r-180" value="180"><label for="r-180">3:00</label>
+        </div>
+      </fieldset>
+
+      <div class="field">
+        <label class="switch-row">
+          <span class="field-label inline">Lower body</span>
+          <input type="checkbox" class="switch" id="exLower" role="switch">
+        </label>
+        <p class="setting-note">Suggests +5–10 lb instead of +5 when you top out.</p>
+      </div>
+
+      <div class="field" id="supersetField">
+        <label class="switch-row">
+          <span class="field-label inline">Superset</span>
+          <input type="checkbox" class="switch" id="exSuperset" role="switch">
+        </label>
+        <p class="setting-note" id="supersetNote"></p>
+      </div>
+
+      <p class="form-error" id="exError" role="alert"></p>
+
+      <div class="sheet-actions">
+        <button type="button" class="btn danger-text" id="exDelete">Delete</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn secondary" id="exCancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- A habit's 66 days are over -->
   <dialog class="sheet" id="resultsSheet" aria-labelledby="resultsTitle">
     <div class="results">

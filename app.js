@@ -6,6 +6,7 @@
    66-day window from the day it was added. A day you miss
    stays missed; nothing resets, it only lowers that habit's
    completion %. Finish a window at 90%+ and the habit is Built.
+   Gym opens a workout log for that day's session of the program.
    All data lives in localStorage on this device.
    ========================================================= */
 
@@ -23,6 +24,7 @@ const GROUP_IDS = GROUPS.map((g) => g.id);
 
 // Weekdays as Date.getDay() numbers: 0 = Sunday … 6 = Saturday. Shown Monday first.
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
 const GYM_DAYS = [1, 2, 4, 5]; // Mon, Tue, Thu, Fri
@@ -33,9 +35,42 @@ const STARTING_HABITS = [
   ['Creatine', 'morning', null],
   ['Stretch', 'morning', 10],
   ['Read', 'morning', 20],
-  ['Gym', 'midday', 60, { scheduleDays: GYM_DAYS, makeup: true }],
+  ['Gym', 'midday', 60, { scheduleDays: GYM_DAYS, makeup: true, workout: true }],
   ['Contacts out + brush teeth + retainer', 'night', 5],
 ];
+
+/* Gym program: [weekday, session name, blocks]. A block of two exercises is a superset.
+   Each exercise: [name, sets, lowest, highest, options]. */
+const LOWER = { lower: true };
+const STARTING_PROGRAM = [
+  [1, 'Upper A', [
+    [['Bench press', 3, 6, 8], ['Lat pulldown', 3, 8, 10]],
+    [['Incline dumbbell press', 3, 8, 12], ['Seated cable row', 3, 8, 12]],
+    [['Dumbbell shoulder press', 3, 8, 12], ['Lateral raises', 3, 12, 15]],
+    [['EZ-bar curls', 3, 10, 12], ['Tricep pushdowns', 3, 10, 12]],
+  ]],
+  [2, 'Lower A', [
+    [['Back squat', 3, 6, 8, { lower: true, rest: 150 }]],
+    [['Romanian deadlift', 3, 8, 10, LOWER], ['Hanging leg raises', 3, 10, 15]],
+    [['Walking lunges', 3, 10, 10, { lower: true, unit: 'leg' }], ['Seated leg curl', 3, 10, 12, LOWER]],
+    [['Leg extensions', 3, 12, 15, LOWER], ['Standing calf raises', 3, 12, 15, LOWER]],
+  ]],
+  [4, 'Upper B', [
+    [['Overhead press', 3, 6, 8], ['Chest-supported row', 3, 8, 10]],
+    [['Machine chest press', 3, 8, 12], ['Pull-ups', 3, 6, 10]],
+    [['Cable flys', 3, 12, 15], ['Face pulls', 3, 12, 15]],
+    [['Incline dumbbell curls', 3, 10, 12], ['Overhead tricep extensions', 3, 10, 12]],
+  ]],
+  [5, 'Lower B', [
+    [['Trap bar deadlift', 3, 5, 5, { lower: true, rest: 150 }]],
+    [['Leg press', 3, 10, 12, LOWER], ['Cable crunches', 3, 12, 15]],
+    [['Bulgarian split squats', 3, 8, 10, { lower: true, unit: 'leg' }], ['Lying leg curl', 3, 10, 12, LOWER]],
+    [['Seated calf raises', 3, 12, 15, LOWER], ['Plank', 3, 45, 45, { unit: 'sec' }]],
+  ]],
+];
+const UNITS = ['reps', 'leg', 'sec'];         // reps, reps per leg, seconds
+const REST_CHOICES = [60, 90, 120, 150, 180]; // seconds
+const MAIN_LIFTS = [['Bench press', 'Bench'], ['Back squat', 'Squat'], ['Overhead press', 'OHP'], ['Trap bar deadlift', 'Deadlift']];
 
 const ICONS = {
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
@@ -47,6 +82,7 @@ const ICONS = {
   night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
   today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>',
   progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7.5 14.5l3.5-4 3 2.5 5-6"/></svg>',
+  gym: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9.5v5M20.5 9.5v5M6.5 12h11"/></svg>',
 };
 
 /* ---------- Small helpers ---------- */
@@ -192,8 +228,9 @@ function greeting() {
  *   makeups   { missedDay: dayMadeUp }
  *   results   finished 66-day windows: { start, end, done, scheduled, pct, built }
  *   timer     running mission { start, end, day, makeupFor? } or null
+ *   workout   true: tapping it opens the Gym workout log (one habit at most)
  */
-function makeHabit(name, group, minutes, added = dayKey(), { kind = 'check', scheduleDays = EVERY_DAY, makeup = false } = {}) {
+function makeHabit(name, group, minutes, added = dayKey(), { kind = 'check', scheduleDays = EVERY_DAY, makeup = false, workout = false } = {}) {
   return {
     id: uid(),
     name,
@@ -208,7 +245,24 @@ function makeHabit(name, group, minutes, added = dayKey(), { kind = 'check', sch
     makeups: {},
     results: [],
     timer: null,
+    workout,
   };
+}
+
+/* Gym program: sessions (each on a weekday) made of blocks; a block of two is a superset.
+   An exercise: { id, name, sets, min, max, unit: 'reps' | 'leg' | 'sec', rest (seconds), lower }.
+   `lower` picks the weight step suggested at the top of the range: +5–10 lb instead of +5. */
+function makeExercise(name, sets = 3, min = 8, max = 12, { unit = 'reps', lower = false, rest = 60 } = {}) {
+  return { id: uid(), name, sets, min, max, unit, rest, lower };
+}
+
+function makeProgram() {
+  return STARTING_PROGRAM.map(([weekday, name, blocks]) => ({
+    id: uid(),
+    weekday,
+    name,
+    blocks: blocks.map((b) => b.map(([n, sets, min, max, opts]) => makeExercise(n, sets, min, max, opts))),
+  }));
 }
 
 /* ---------- Saved data versions ----------
@@ -218,9 +272,18 @@ function makeHabit(name, group, minutes, added = dayKey(), { kind = 'check', sch
    3. update clean() to the new shape.
    Before migrating, the old data is copied to `habits.v1.backup-v<old version>`, so progress
    can always be recovered. Never rename STORAGE_KEY: that would strand the saved data. */
-const DATA_VERSION = 5;
+const DATA_VERSION = 6;
 
 const MIGRATIONS = {
+  // v5 → v6: workout logging. The Gym habit opens the workout log; the 4-day program is added
+  // and workouts start empty. Nothing existing changes.
+  5: (d) => {
+    const habits = (Array.isArray(d.habits) ? d.habits : []).map((h) => (h && typeof h === 'object' ? { ...h } : h));
+    const named = habits.filter((h) => h && typeof h.name === 'string' && /\bgym\b/i.test(h.name));
+    const gym = named.find((h) => h.makeup === true) || named[0];
+    if (gym) gym.workout = true;
+    return { ...d, habits, program: makeProgram(), workouts: {} };
+  },
   // v4 → v5: scheduled days, a 66-day window per habit (replacing the shared round),
   // Gym on Mon/Tue/Thu/Fri with weekend makeups, a daily Weigh in, and saved weights.
   // Every check-off is kept; each habit's window starts on the day it was added.
@@ -304,6 +367,8 @@ function defaultState() {
     phoneTimer: false,                // true: missions also start an iPhone Clock timer via Shortcuts
     habits: STARTING_HABITS.map(([n, g, m, extra]) => makeHabit(n, g, m, today, extra)),
     weights: {},                      // { day: pounds }
+    program: makeProgram(),           // Gym sessions
+    workouts: {},                     // { day: workout log }, see cleanWorkouts()
     resultsToShow: [],                // ids of habits whose 66 days just ended (shown once)
     removed: [],                      // deleted habits, kept for the record
     oldRounds: [],                    // results of the shared rounds used before v5
@@ -336,8 +401,69 @@ function cleanMakeups(map) {
 
 const count = (n) => (Number.isFinite(Number(n)) && Number(n) >= 0 ? Math.round(Number(n)) : 0);
 
+const whole = (v, lo, hi, fallback) => (Number.isInteger(v) && v >= lo && v <= hi ? v : fallback);
+const nearestRest = (v) => REST_CHOICES.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+
+function cleanExercise(x) {
+  if (!x || typeof x.name !== 'string' || !x.name.trim()) return null;
+  const min = whole(x.min, 1, 999, 8);
+  return {
+    id: String(x.id || uid()),
+    name: x.name.trim().slice(0, 60),
+    sets: whole(x.sets, 1, 10, 3),
+    min,
+    max: Math.max(min, whole(x.max, 1, 999, min)),
+    unit: UNITS.includes(x.unit) ? x.unit : 'reps',
+    rest: Number.isFinite(x.rest) ? nearestRest(x.rest) : 60,
+    lower: x.lower === true,
+  };
+}
+
+function cleanProgram(list) {
+  if (!Array.isArray(list)) return makeProgram();
+  return list
+    .filter((s) => s && typeof s.name === 'string')
+    .map((s) => ({
+      id: String(s.id || uid()),
+      weekday: whole(s.weekday, 0, 6, 1),
+      name: s.name.trim().slice(0, 40) || 'Workout',
+      blocks: (Array.isArray(s.blocks) ? s.blocks : [])
+        .map((b) => (Array.isArray(b) ? b : []).map(cleanExercise).filter(Boolean))
+        .filter((b) => b.length),
+    }))
+    .sort((a, b) => WEEK_ORDER.indexOf(a.weekday) - WEEK_ORDER.indexOf(b.weekday));
+}
+
+/** A workout log, saved under the day it was done:
+    { session, name, for (the missed day, for a weekend makeup), finished (time or null),
+      ex: { exerciseId: { name, sets: [{ w (lb, null = bodyweight), r (reps or seconds) } or null] } } } */
+function cleanWorkouts(map) {
+  const out = {};
+  if (!map || typeof map !== 'object') return out;
+  for (const [day, w] of Object.entries(map)) {
+    if (!isDayKey(day) || !w || typeof w !== 'object') continue;
+    const ex = {};
+    for (const [id, e] of Object.entries(w.ex && typeof w.ex === 'object' ? w.ex : {})) {
+      if (!e || typeof e.name !== 'string' || !Array.isArray(e.sets)) continue;
+      const sets = e.sets.slice(0, 20).map((x) => (x && Number.isFinite(x.r) && x.r > 0
+        ? { w: Number.isFinite(x.w) && x.w > 0 ? x.w : null, r: Math.round(x.r) }
+        : null));
+      if (sets.some(Boolean)) ex[id] = { name: e.name, sets };
+    }
+    out[day] = {
+      session: typeof w.session === 'string' ? w.session : null,
+      name: typeof w.name === 'string' ? w.name : '',
+      for: isDayKey(w.for) ? w.for : null,
+      finished: Number.isFinite(w.finished) ? w.finished : null,
+      ex,
+    };
+  }
+  return out;
+}
+
 function clean(data) {
   const today = dayKey();
+  let hasWorkout = false;
 
   const habits = data.habits
     .filter((h) => h && typeof h.name === 'string')
@@ -378,6 +504,8 @@ function clean(data) {
             ...(isDayKey(t.makeupFor) ? { makeupFor: t.makeupFor } : {}),
           }
           : null,
+        // Only one habit opens the workout log.
+        workout: h.workout === true && !hasWorkout ? (hasWorkout = true) : false,
       };
     });
 
@@ -399,6 +527,8 @@ function clean(data) {
     phoneTimer: data.phoneTimer === true,
     habits: normalize(habits),
     weights,
+    program: cleanProgram(data.program),
+    workouts: cleanWorkouts(data.workouts),
     resultsToShow,
     removed: Array.isArray(data.removed) ? data.removed.filter((h) => h && typeof h === 'object') : [],
     oldRounds: Array.isArray(data.oldRounds) ? data.oldRounds.filter((r) => r && isDayKey(r.start)) : [],
@@ -466,6 +596,56 @@ function makeupInfo(h, today = dayKey()) {
     if (d >= h.start && isScheduled(h, d) && !completedOn(h, d)) return { missed: d };
   }
   return null;
+}
+
+/* ---------- Gym program + workout logs ---------- */
+
+const findSession = (id) => state.program.find((s) => s.id === id) || null;
+const norm = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ');
+
+/** The session for a day: the one on that weekday, or else the one after the last session logged. */
+function sessionFor(day) {
+  const list = state.program;
+  if (!list.length) return null;
+  const match = list.find((s) => s.weekday === weekday(day));
+  if (match) return match;
+  const before = Object.keys(state.workouts).filter((d) => d < day).sort();
+  const last = before.length ? state.workouts[before[before.length - 1]] : null;
+  const i = last ? list.findIndex((s) => s.id === last.session) : -1;
+  return list[(i + 1) % list.length];
+}
+
+const fmtW = (lb) => String(Math.round(lb * 10) / 10);
+
+/** "3 × 6–8", "3 × 10 per leg", "3 × 45 sec" */
+function targetText(ex) {
+  const range = ex.min === ex.max ? `${ex.min}` : `${ex.min}–${ex.max}`;
+  return `${ex.sets} × ${range}${ex.unit === 'leg' ? ' per leg' : ex.unit === 'sec' ? ' sec' : ''}`;
+}
+
+/** One set, short: "185×8", or just "12" / "45s" without weight. */
+const setText = (set, ex) => `${set.w ? `${fmtW(set.w)}×` : ''}${set.r}${ex.unit === 'sec' ? 's' : ''}`;
+
+/** The most recent sets logged for an exercise before `before` (matched by id, or by name). */
+function exerciseHistory(ex, before) {
+  const name = norm(ex.name);
+  const days = Object.keys(state.workouts).filter((d) => d < before).sort().reverse();
+  for (const day of days) {
+    const log = state.workouts[day];
+    const entry = log.ex[ex.id] || Object.values(log.ex).find((e) => norm(e.name) === name);
+    if (entry && entry.sets.some(Boolean)) return { day, sets: entry.sets };
+  }
+  return null;
+}
+
+/** Every set at the top of the range last time: time to add weight. */
+function progressionNote(ex, last) {
+  if (!last) return null;
+  const sets = last.sets.filter(Boolean);
+  if (sets.length < ex.sets || !sets.every((x) => x.r >= ex.max)) return null;
+  const top = Math.max(0, ...sets.map((x) => x.w || 0));
+  if (ex.lower) return top ? `↑ Add 5–10 lb · try ${fmtW(top + 5)}–${fmtW(top + 10)}` : '↑ Add 5–10 lb';
+  return top ? `↑ Add 5 lb · try ${fmtW(top + 5)}` : '↑ Add 5 lb';
 }
 
 /* ---------- 66-day windows ----------
@@ -658,6 +838,7 @@ function render() {
   else if (view === 'edit') renderEdit();
   else renderProgress();
 
+  if (workout) paintWorkoutHead();
   queueResults();
 }
 
@@ -756,6 +937,15 @@ function statusMeta(h, s) {
   return el('span', { class: 'meta' }, `${s.pct}%`, s.missed ? ' · ' : '', s.missed ? missText(s.missed) : null);
 }
 
+/** Put the Gym session's name in front of a row's status line: "Upper A · 92%". */
+function withSession(h, day, meta) {
+  const session = h.workout ? sessionFor(day) : null;
+  if (!session) return meta;
+  if (!meta) return el('span', { class: 'meta' }, session.name);
+  meta.prepend(`${session.name} · `);
+  return meta;
+}
+
 function habitRow(h, today) {
   const done = doneOn(h, today);
   const running = Boolean(h.timer);
@@ -788,7 +978,7 @@ function habitRow(h, today) {
         ? el('span', { class: 'meta live' }, 'In progress')
         : armed
           ? el('span', { class: 'meta miss-text' }, 'Tap again to uncheck')
-          : statusMeta(h, s),
+          : withSession(h, today, statusMeta(h, s)),
     ),
     el('span', { class: 'side' }, side),
     s ? strip(s.cells) : null,
@@ -800,6 +990,7 @@ function makeupRow(h, info) {
   const { missed, done, running } = info;
   const armed = uncheckArmed === h.id;
   const forDay = WEEKDAYS[weekday(missed)];
+  const session = h.workout ? sessionFor(missed) : null;
 
   let side = null;
   if (running) side = el('span', { class: 'countdown' });
@@ -809,7 +1000,7 @@ function makeupRow(h, info) {
   if (running) meta = el('span', { class: 'meta live' }, 'In progress');
   else if (armed) meta = el('span', { class: 'meta miss-text' }, 'Tap again to uncheck');
   else if (done) meta = el('span', { class: 'meta' }, `Made up ${forDay}`);
-  else meta = el('span', { class: 'meta' }, `Optional · for ${forDay}`);
+  else meta = el('span', { class: 'meta' }, `Optional · ${session ? `${session.name} ` : ''}for ${forDay}`);
 
   return el('button', {
     type: 'button',
@@ -844,6 +1035,10 @@ function updateCountdowns() {
     const h = findHabit(missionId);
     if (h && h.timer) $('#missionTime').textContent = formatClock(h.timer.end - now);
   }
+  if (workout) {
+    paintWorkoutHead();
+    paintRest();
+  }
 }
 
 /* Progress */
@@ -855,6 +1050,10 @@ function renderProgress() {
 
   if (state.habits.some((h) => h.kind === 'weight') || Object.keys(state.weights).length) {
     page.append(weightCard(today));
+  }
+
+  if (state.habits.some((h) => h.workout) || Object.keys(state.workouts).length) {
+    page.append(liftCard());
   }
 
   if (state.habits.length) {
@@ -976,38 +1175,34 @@ function svgEl(tag, attrs = {}, ...children) {
   return node;
 }
 
-/** Line chart of weekly averages: one series, recessive grid, tap or hover for a week's value. */
-function weightChart(weeks) {
+/** A one-series line chart over dates: recessive grid at the low and high values, and tap or
+    hover for a point's value. points: [{ day, v }] in date order. */
+function lineChart(points, { label, tip, fmt, room = 0.5 }) {
   const W = 320;
   const H = 150;
   const pad = { l: 38, r: 12, t: 14, b: 24 };
-  const first = weeks[0].week;
-  const last = weeks[weeks.length - 1].week;
-  const span = Math.max(1, daysBetween(first, last) / 7);
-  const vals = weeks.map((w) => w.avg);
+  const first = points[0].day;
+  const last = points[points.length - 1].day;
+  const span = Math.max(1, daysBetween(first, last));
+  const vals = points.map((p) => p.v);
   const min = Math.min(...vals);
   const max = Math.max(...vals);
-  const room = Math.max(0.5, (max - min) * 0.18);
-  const lo = min - room;
-  const hi = max + room;
-  const x = (w) => pad.l + (daysBetween(first, w.week) / 7 / span) * (W - pad.l - pad.r);
+  const pad2 = Math.max(room, (max - min) * 0.18);
+  const lo = min - pad2;
+  const hi = max + pad2;
+  const x = (p) => pad.l + (daysBetween(first, p.day) / span) * (W - pad.l - pad.r);
   const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
-  const pts = weeks.map((w) => ({ w, x: x(w), y: y(w.avg) }));
+  const pts = points.map((p) => ({ p, x: x(p), y: y(p.v) }));
 
-  const grid = [...new Set([round1(min), round1(max)])].map((v) => svgEl('g', { class: 'grid' },
+  const grid = [...new Set([min, max])].map((v) => svgEl('g', { class: 'grid' },
     svgEl('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v) }),
-    svgEl('text', { x: pad.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, fmtLb(v)),
+    svgEl('text', { x: pad.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, fmt(v)),
   ));
 
   const cross = svgEl('line', { class: 'cross', y1: pad.t, y2: H - pad.b, visibility: 'hidden' });
   const dots = pts.map((p) => svgEl('circle', { class: 'dot', cx: p.x, cy: p.y, r: 4 }));
 
-  const svg = svgEl('svg', {
-    class: 'chart',
-    viewBox: `0 0 ${W} ${H}`,
-    role: 'img',
-    'aria-label': `Weekly average weight over ${weeks.length} weeks, from ${fmtLb(round1(weeks[0].avg))} to ${fmtLb(round1(weeks[weeks.length - 1].avg))} pounds.`,
-  },
+  const svg = svgEl('svg', { class: 'chart', viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': label },
     ...grid,
     svgEl('text', { class: 'axis', x: pad.l, y: H - 6, 'text-anchor': 'start' }, fmtShort(first)),
     svgEl('text', { class: 'axis', x: W - pad.r, y: H - 6, 'text-anchor': 'end' }, fmtShort(last)),
@@ -1016,8 +1211,8 @@ function weightChart(weeks) {
     ...dots,
   );
 
-  const tip = el('div', { class: 'chart-tip', hidden: true });
-  const wrap = el('div', { class: 'chart-wrap' }, svg, tip);
+  const tipBox = el('div', { class: 'chart-tip', hidden: true });
+  const wrap = el('div', { class: 'chart-wrap' }, svg, tipBox);
 
   const showAt = (clientX) => {
     const box = svg.getBoundingClientRect();
@@ -1029,21 +1224,98 @@ function weightChart(weeks) {
     cross.setAttribute('x2', p.x);
     cross.setAttribute('visibility', 'visible');
     dots.forEach((d, j) => d.classList.toggle('on', j === i));
-    tip.textContent = `Week of ${fmtShort(p.w.week)} · ${fmtLb(round1(p.w.avg))} lb`;
-    tip.hidden = false;
+    tipBox.textContent = tip(p.p);
+    tipBox.hidden = false;
     const left = (p.x / W) * box.width;
-    tip.style.left = `${Math.min(Math.max(left, 70), box.width - 70)}px`;
-    tip.style.top = `${(p.y / H) * box.height - 12}px`;
+    tipBox.style.left = `${Math.min(Math.max(left, 75), box.width - 75)}px`;
+    tipBox.style.top = `${(p.y / H) * box.height - 12}px`;
   };
   const hide = () => {
     cross.setAttribute('visibility', 'hidden');
     dots.forEach((d) => d.classList.remove('on'));
-    tip.hidden = true;
+    tipBox.hidden = true;
   };
   svg.addEventListener('pointerdown', (e) => showAt(e.clientX));
   svg.addEventListener('pointermove', (e) => showAt(e.clientX));
   svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
   return wrap;
+}
+
+function weightChart(weeks) {
+  const first = round1(weeks[0].avg);
+  const last = round1(weeks[weeks.length - 1].avg);
+  return lineChart(weeks.map((w) => ({ day: w.week, v: round1(w.avg) })), {
+    label: `Weekly average weight over ${weeks.length} weeks, from ${fmtLb(first)} to ${fmtLb(last)} pounds.`,
+    tip: (p) => `Week of ${fmtShort(p.day)} · ${fmtLb(p.v)} lb`,
+    fmt: fmtLb,
+  });
+}
+
+/* Main lifts: the heaviest set of each session, over time. */
+
+let liftPick = 0; // which of MAIN_LIFTS the Progress tab shows
+
+/** [{ day, v (lb), r }]: the top set (heaviest; most reps breaks a tie) of each session with this lift. */
+function topSets(name) {
+  const key = norm(name);
+  const ids = new Set(state.program.flatMap((s) => s.blocks.flat()).filter((x) => norm(x.name) === key).map((x) => x.id));
+  const out = [];
+  for (const day of Object.keys(state.workouts).sort()) {
+    let best = null;
+    for (const [id, entry] of Object.entries(state.workouts[day].ex)) {
+      if (!ids.has(id) && norm(entry.name) !== key) continue;
+      for (const set of entry.sets) {
+        if (set && set.w && (!best || set.w > best.w || (set.w === best.w && set.r > best.r))) best = set;
+      }
+    }
+    if (best) out.push({ day, v: best.w, r: best.r });
+  }
+  return out;
+}
+
+function liftCard() {
+  const [name] = MAIN_LIFTS[liftPick];
+  const sets = topSets(name);
+  const latest = sets[sets.length - 1];
+  const prev = sets[sets.length - 2];
+
+  let change = `No ${name.toLowerCase()} logged yet`;
+  if (latest && prev) {
+    const diff = Math.round((latest.v - prev.v) * 10) / 10;
+    change = diff === 0 ? 'Same as last time' : `${diff > 0 ? '▲' : '▼'} ${fmtW(Math.abs(diff))} lb from last time`;
+  } else if (latest) change = 'First one logged';
+
+  const card = el('section', { class: 'weight-card lift-card' },
+    el('p', { class: 'eyebrow' }, 'Main lifts · top set'),
+    el('div', { class: 'segmented four', role: 'radiogroup', 'aria-label': 'Lift' },
+      ...MAIN_LIFTS.flatMap(([full, short], i) => [
+        el('input', { type: 'radio', name: 'lift', id: `lift-${i}`, value: String(i), checked: i === liftPick }),
+        el('label', { for: `lift-${i}`, title: full }, short),
+      ])),
+    el('p', { class: 'weight-avg' },
+      latest ? fmtW(latest.v) : '–',
+      latest ? el('span', { class: 'unit' }, ` lb × ${latest.r}`) : null),
+    el('p', { class: 'weight-change' }, latest ? `${fmtShort(latest.day)} · ${change}` : change),
+  );
+
+  if (sets.length >= 2) {
+    card.append(lineChart(sets, {
+      label: `${name} top set over ${sets.length} sessions, from ${fmtW(sets[0].v)} to ${fmtW(latest.v)} pounds.`,
+      tip: (p) => `${fmtShort(p.day)} · ${fmtW(p.v)} lb × ${p.r}`,
+      fmt: fmtW,
+      room: 2.5,
+    }));
+    card.append(el('details', { class: 'weeks' },
+      el('summary', {}, 'Every session'),
+      el('ul', { class: 'result-list' }, ...[...sets].reverse().map((x) => el('li', {},
+        el('span', {}, fmtShort(x.day)),
+        el('span', {}, `${fmtW(x.v)} lb × ${x.r}`),
+      ))),
+    ));
+  } else if (sets.length) {
+    card.append(el('p', { class: 'meta chart-note' }, 'The chart starts after two sessions.'));
+  }
+  return card;
 }
 
 /* Edit */
@@ -1065,6 +1337,8 @@ function renderEdit() {
       el('button', { type: 'button', class: 'add-btn', 'data-action': 'add', 'data-group': group.id }, `+ Add to ${group.label}`),
     ));
   });
+
+  if (state.habits.some((h) => h.workout)) page.append(programSection());
 
   page.append(el('label', { class: 'name-card' },
     el('span', { class: 'field-label' }, 'Name'),
@@ -1099,6 +1373,65 @@ function editRow(h, { canUp, canDown }) {
       'aria-label': `Move ${h.name} down`, disabled: !canDown,
     }, icon('down')),
   );
+}
+
+/* Edit: Gym program. Each session folds open; exercises in a superset share a card. */
+
+const openSessions = new Set(); // sessions unfolded in Edit (kept while the app is open)
+
+function programSection() {
+  return el('section', { class: 'group program' },
+    el('h2', { class: 'group-title' }, el('span', { class: 'group-icon' }, icon('gym'), 'Gym program')),
+    el('ul', { class: 'habits' }, ...state.program.map((s) => el('li', {}, sessionEdit(s)))),
+  );
+}
+
+function sessionEdit(s) {
+  const n = s.blocks.flat().length;
+  const box = el('details', { class: 'session', open: openSessions.has(s.id) },
+    el('summary', {},
+      el('span', { class: 'body' },
+        el('span', { class: 'name' }, s.name),
+        el('span', { class: 'meta' }, `${WEEKDAYS_LONG[s.weekday]} · ${n} exercise${n === 1 ? '' : 's'}`)),
+      el('span', { class: 'chev' }, icon('down')),
+    ),
+    el('ul', { class: 'blocks' }, ...s.blocks.map((b, i) => el('li', {}, blockEdit(s, b, i)))),
+    el('button', { type: 'button', class: 'add-btn', 'data-action': 'ex-add', 'data-session': s.id }, '+ Add exercise'),
+  );
+  box.addEventListener('toggle', () => (box.open ? openSessions.add(s.id) : openSessions.delete(s.id)));
+  return box;
+}
+
+function blockEdit(s, block, i) {
+  const names = block.map((x) => x.name).join(' and ');
+  return el('div', { class: 'block-edit' },
+    el('div', { class: 'block-list' },
+      block.length > 1 ? el('p', { class: 'block-tag' }, 'Superset') : null,
+      ...block.map((ex) => el('button', { type: 'button', class: 'ex-row', 'data-action': 'ex-edit', 'data-session': s.id, 'data-ex': ex.id },
+        el('span', { class: 'name' }, ex.name),
+        el('span', { class: 'meta' }, targetText(ex), ex.rest !== 60 ? ` · ${formatClock(ex.rest * 1000)} rest` : ''),
+      )),
+    ),
+    el('button', {
+      type: 'button', class: 'icon-btn', 'data-action': 'block-up', 'data-session': s.id, 'data-i': i,
+      'aria-label': `Move ${names} up`, disabled: i === 0,
+    }, icon('up')),
+    el('button', {
+      type: 'button', class: 'icon-btn', 'data-action': 'block-down', 'data-session': s.id, 'data-i': i,
+      'aria-label': `Move ${names} down`, disabled: i === s.blocks.length - 1,
+    }, icon('down')),
+  );
+}
+
+function moveBlock(sessionId, i, dir) {
+  const s = findSession(sessionId);
+  const j = i + dir;
+  if (!s || j < 0 || j >= s.blocks.length) return;
+  [s.blocks[i], s.blocks[j]] = [s.blocks[j], s.blocks[i]];
+  save();
+  render();
+  const again = document.querySelector(`[data-action="block-${dir < 0 ? 'up' : 'down'}"][data-session="${CSS.escape(sessionId)}"][data-i="${j}"]`);
+  if (again && !again.disabled) again.focus({ preventScroll: true });
 }
 
 /** The little reward: the check pops, a ring ripples out and the card glows.
@@ -1150,6 +1483,11 @@ function tapHabit(id, makeupFor = null) {
   const confirmed = uncheckArmed === id;
   if (uncheckArmed) setUncheckArmed(null);
 
+  if (h.workout) {
+    tapGym(h, makeupFor);
+    return;
+  }
+
   if (h.timer) {
     openMission(h);
     return;
@@ -1191,6 +1529,19 @@ function tapHabit(id, makeupFor = null) {
   save();
   render();
   flashDone(h.id);
+}
+
+/** Gym: start the mission (unless it's done or running) and open that day's workout.
+    A weekend makeup opens the session that was missed. */
+function tapGym(h, makeupFor) {
+  if (h.timer) {
+    openWorkout(h, h.timer.day, h.timer.makeupFor || null);
+    return;
+  }
+  const today = dayKey();
+  const done = makeupFor ? h.makeups[makeupFor] === today : doneOn(h, today);
+  if (!done && h.minutes) startMission(h, makeupFor);
+  openWorkout(h, today, makeupFor);
 }
 
 /** Weekend makeup: start it (or check it off), or uncheck one done today. */
@@ -1313,10 +1664,11 @@ let tickTimer = null;
 function tick() {
   clearTimeout(tickTimer);
   settleTimers(); // first, so a mission that ran past midnight counts for the day it started
+  settleRest();
   if (dayKey() !== renderedDay || partOfDay() !== themePart) render(); // new day or new part of the day
   updateCountdowns();
   updateSummary();
-  const anyRunning = state.habits.some((h) => h.timer);
+  const anyRunning = state.habits.some((h) => h.timer) || Boolean(rest);
   tickTimer = setTimeout(tick, anyRunning ? 250 : 15_000);
 }
 
@@ -1350,6 +1702,365 @@ $('#missionStop').addEventListener('click', () => {
 });
 
 $('#missionKeep').addEventListener('click', closeMission);
+
+/* ---------- Gym workout ----------
+   Opens on that day's session. Each set gets weight + reps, with last time's set beside it.
+   ✓ logs a set (empty boxes take the gray numbers shown in them), then a rest countdown runs;
+   in a superset, the rest starts once both exercises have that set logged. */
+
+const workoutSheet = $('#workoutSheet');
+let workout = null;           // { habitId, day, forDay, sessionId } while the workout is open
+let workoutHistory = new Map(); // exercise id → last time's sets (fixed while the workout is open)
+let rest = null;              // { end, total } while resting
+let quitArmed = false;
+let quitTimer = null;
+
+function openWorkout(h, day, forDay) {
+  const log = state.workouts[day];
+  const session = (log && findSession(log.session)) || sessionFor(forDay || day);
+  workout = { habitId: h.id, day, forDay, sessionId: session ? session.id : null };
+  workoutHistory = new Map();
+  rest = null;
+  setQuitArmed(false);
+  renderWorkout();
+  if (!workoutSheet.open) workoutSheet.showModal();
+  $('#workoutBody').scrollTop = 0;
+}
+
+/** Clean up first, so the close event doesn't redraw over a "Workout complete" flash. */
+function closeWorkout() {
+  workout = null;
+  rest = null;
+  setQuitArmed(false);
+  if (workoutSheet.open) workoutSheet.close();
+}
+
+workoutSheet.addEventListener('close', () => {
+  if (!workout) return;
+  closeWorkout(); // closed with Escape or the backdrop
+  render();
+});
+
+$('#workoutClose').addEventListener('click', () => {
+  closeWorkout();
+  render();
+});
+
+const workoutSession = () => (workout ? findSession(workout.sessionId) : null);
+const workoutLog = () => (workout ? state.workouts[workout.day] || null : null);
+
+function lastTime(ex) {
+  if (!workoutHistory.has(ex.id)) workoutHistory.set(ex.id, exerciseHistory(ex, workout.day));
+  return workoutHistory.get(ex.id);
+}
+
+function ensureLog(session) {
+  if (!state.workouts[workout.day]) {
+    state.workouts[workout.day] = { session: session.id, name: session.name, for: workout.forDay, finished: null, ex: {} };
+  }
+  return state.workouts[workout.day];
+}
+
+const workoutDone = (h) => (workout.forDay ? h.makeups[workout.forDay] === workout.day : doneOn(h, workout.day));
+
+function renderWorkout() {
+  const h = findHabit(workout.habitId);
+  const session = workoutSession();
+  $('#workoutTitle').textContent = session ? session.name : h.name;
+  const body = $('#workoutBody');
+  body.replaceChildren();
+  if (!session || !session.blocks.length) {
+    body.append(el('p', { class: 'empty' }, 'No exercises in this session yet. Add them in Edit, under Gym program.'));
+  } else {
+    for (const block of session.blocks) {
+      body.append(el('section', { class: 'block' },
+        block.length > 1 ? el('p', { class: 'block-tag' }, 'Superset') : null,
+        ...block.map(exerciseCard),
+      ));
+    }
+  }
+  paintWorkoutHead();
+  paintRest();
+}
+
+function exerciseCard(ex) {
+  const note = progressionNote(ex, lastTime(ex));
+  const log = workoutLog();
+  const entry = log && log.ex[ex.id];
+  const rows = Math.max(ex.sets, entry ? entry.sets.length : 0);
+  const unit = ex.unit === 'sec' ? 'Sec' : 'Reps';
+  const card = el('div', { class: 'ex', 'data-ex': ex.id },
+    el('div', { class: 'ex-head' },
+      el('span', { class: 'name' }, ex.name),
+      el('span', { class: 'ex-target' }, targetText(ex))),
+    note ? el('p', { class: 'ex-note', title: 'Every set hit the top of the range last time.' }, note) : null,
+    el('div', { class: 'sets' },
+      el('div', { class: 'set-labels', 'aria-hidden': 'true' },
+        el('span', {}, 'Set'), el('span', {}, 'lb'), el('span', {}, unit), el('span', {}, 'Last'), el('span')),
+      ...Array.from({ length: rows }, (_, i) => el('div', { class: 'set-row', 'data-i': i },
+        el('span', { class: 'set-n' }, String(i + 1)),
+        el('input', { type: 'text', class: 'set-w', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'next', 'aria-label': `${ex.name}, set ${i + 1}, pounds` }),
+        el('input', { type: 'text', class: 'set-r', inputmode: 'numeric', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': `${ex.name}, set ${i + 1}, ${unit.toLowerCase()}` }),
+        el('span', { class: 'set-last' }),
+        el('button', { type: 'button', class: 'set-check' }, icon('check')),
+      )),
+    ),
+  );
+  paintSets(card, ex);
+  return card;
+}
+
+/** Fill in one exercise's set rows: logged values, gray suggestions, last time, ✓ state. */
+function paintSets(card, ex) {
+  const log = workoutLog();
+  const entry = log && log.ex[ex.id];
+  const last = lastTime(ex);
+  const lastW = last ? [...last.sets].reverse().find((x) => x && x.w) : null; // for a set last time didn't have
+  let prevW = null;
+  let prevR = null;
+  card.querySelectorAll('.set-row').forEach((row, i) => {
+    const done = entry && entry.sets[i];
+    const was = last && last.sets[i];
+    const w = row.querySelector('.set-w');
+    const r = row.querySelector('.set-r');
+    row.classList.toggle('is-logged', Boolean(done));
+    row.classList.remove('needs');
+    if (done) {
+      w.value = done.w ? fmtW(done.w) : '';
+      r.value = String(done.r);
+    }
+    // Gray suggestions: this workout's previous set, else last time's same set (or last time's last weight).
+    const wHint = prevW != null ? prevW : was && was.w ? was.w : lastW ? lastW.w : null;
+    const rHint = was ? was.r : prevR;
+    w.placeholder = wHint ? fmtW(wHint) : '';
+    r.placeholder = rHint ? String(rHint) : '';
+    if (done) { prevW = done.w; prevR = done.r; }
+    row.querySelector('.set-last').textContent = was ? setText(was, ex) : '–';
+    const check = row.querySelector('.set-check');
+    check.setAttribute('aria-pressed', String(Boolean(done)));
+    check.setAttribute('aria-label', done ? `Set ${i + 1} logged. Tap to undo.` : `Log set ${i + 1}`);
+  });
+}
+
+/** Pounds: blank or 0 = bodyweight (null). undefined = not a number. */
+function parseWeight(text) {
+  if (!text) return null;
+  const lb = Number(text.replace(',', '.'));
+  if (!Number.isFinite(lb) || lb < 0 || lb > 2000) return undefined;
+  return lb ? Math.round(lb * 10) / 10 : null;
+}
+
+function parseCount(text) {
+  const n = Number(text);
+  return Number.isInteger(n) && n > 0 && n < 1000 ? n : 0;
+}
+
+function toggleSet(row) {
+  const card = row.closest('.ex');
+  const session = workoutSession();
+  const ex = findExercise(session, card.dataset.ex);
+  if (!ex) return;
+  const i = Number(row.dataset.i);
+  const log = ensureLog(session);
+  const entry = log.ex[ex.id] || (log.ex[ex.id] = { name: ex.name, sets: [] });
+
+  if (entry.sets[i]) { // undo: the numbers stay in the boxes to fix and log again
+    entry.sets[i] = null;
+    while (entry.sets.length && !entry.sets[entry.sets.length - 1]) entry.sets.pop();
+    if (!entry.sets.length) delete log.ex[ex.id];
+    save();
+    paintSets(card, ex);
+    return;
+  }
+
+  const wInput = row.querySelector('.set-w');
+  const rInput = row.querySelector('.set-r');
+  const w = parseWeight(wInput.value.trim() || wInput.placeholder);
+  const r = parseCount(rInput.value.trim() || rInput.placeholder);
+  if (w === undefined || !r) {
+    row.classList.add('needs');
+    (w === undefined ? wInput : rInput).focus();
+    return;
+  }
+  for (let k = 0; k < i; k++) if (entry.sets[k] === undefined) entry.sets[k] = null;
+  entry.sets[i] = { w, r };
+  entry.name = ex.name;
+  save();
+  if (document.activeElement && card.contains(document.activeElement)) document.activeElement.blur(); // drop the keyboard
+  paintSets(card, ex);
+  restAfter(session, ex, i);
+}
+
+/** Rest once every exercise in the block has this set logged (both halves of a superset),
+    unless that was the last set of the whole workout. */
+function restAfter(session, ex, i) {
+  const log = workoutLog();
+  const has = (x, k) => Boolean(log.ex[x.id] && log.ex[x.id].sets[k]);
+  const block = session.blocks.find((b) => b.includes(ex));
+  if (!block.filter((x) => x.sets > i).every((x) => has(x, i))) return;
+  const left = session.blocks.flat().some((x) => Array.from({ length: x.sets }, (_, k) => k).some((k) => !has(x, k)));
+  if (!left) return;
+  rest = { end: Date.now() + Math.max(...block.map((x) => x.rest)) * 1000, total: Math.max(...block.map((x) => x.rest)) * 1000 };
+  paintRest();
+  tick();
+}
+
+function paintRest() {
+  const bar = $('#restBar');
+  bar.hidden = !rest;
+  if (!rest) return;
+  const left = rest.end - Date.now();
+  $('#restTime').textContent = formatClock(left);
+  bar.style.setProperty('--p', String(Math.min(1, Math.max(0, left / rest.total))));
+}
+
+/** Rest's over: chime (if we caught it live) and hide the bar. */
+function settleRest() {
+  if (!rest || rest.end > Date.now()) return;
+  const late = Date.now() - rest.end;
+  rest = null;
+  paintRest();
+  if (late < 3000 && document.visibilityState === 'visible') celebrate();
+}
+
+$('#restSkip').addEventListener('click', () => {
+  rest = null;
+  paintRest();
+});
+
+$('#workoutBody').addEventListener('click', (e) => {
+  const check = e.target.closest('.set-check');
+  if (check) toggleSet(check.closest('.set-row'));
+});
+
+$('#workoutBody').addEventListener('input', (e) => {
+  const row = e.target.closest('.set-row');
+  if (row) row.classList.remove('needs');
+});
+
+// Enter in pounds jumps to reps; Enter in reps logs the set.
+$('#workoutBody').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const row = e.target.closest('.set-row');
+  if (!row) return;
+  e.preventDefault();
+  if (e.target.classList.contains('set-w')) row.querySelector('.set-r').focus();
+  else if (!row.classList.contains('is-logged')) toggleSet(row);
+  else e.target.blur();
+});
+
+// Fixing a set that's already logged saves right away (a bad number goes back to what was saved).
+$('#workoutBody').addEventListener('change', (e) => {
+  const row = e.target.closest('.set-row');
+  if (!row || !row.classList.contains('is-logged')) return;
+  const card = row.closest('.ex');
+  const ex = findExercise(workoutSession(), card.dataset.ex);
+  const entry = workoutLog() && workoutLog().ex[card.dataset.ex];
+  const i = Number(row.dataset.i);
+  if (!ex || !entry || !entry.sets[i]) return;
+  const w = parseWeight(row.querySelector('.set-w').value.trim());
+  const r = parseCount(row.querySelector('.set-r').value.trim());
+  if (w !== undefined && r) {
+    entry.sets[i] = { w, r };
+    save();
+  }
+  paintSets(card, ex);
+});
+
+/** Top of the workout: the mission countdown, or Done ✓, and which buttons apply. */
+function paintWorkoutHead() {
+  if (!workout) return;
+  const h = findHabit(workout.habitId);
+  if (!h) { closeWorkout(); return; }
+  const done = workoutDone(h);
+  const running = Boolean(h.timer);
+  $('#workoutDay').textContent = workout.forDay
+    ? `Makeup for ${WEEKDAYS_LONG[weekday(workout.forDay)]}`
+    : WEEKDAYS_LONG[weekday(workout.day)];
+  const time = $('#workoutTime');
+  time.classList.toggle('is-done', done && !running);
+  time.textContent = running ? formatClock(h.timer.end - Date.now()) : done ? 'Done ✓' : '';
+  const bar = $('#workoutProgress');
+  bar.hidden = !running;
+  if (running) {
+    const span = Math.max(1, h.timer.end - h.timer.start);
+    bar.style.setProperty('--p', String(Math.min(1, Math.max(0, 1 - (h.timer.end - Date.now()) / span))));
+  }
+  const quit = $('#workoutQuit');
+  quit.hidden = !running && !done;
+  quit.classList.toggle('armed', quitArmed);
+  quit.textContent = quitArmed ? 'Tap again' : running ? 'Give up' : 'Uncheck';
+  $('#workoutFinish').hidden = done && !running;
+}
+
+function setQuitArmed(on) {
+  clearTimeout(quitTimer);
+  quitArmed = on;
+  if (on) quitTimer = setTimeout(() => setQuitArmed(false), 3000);
+  paintWorkoutHead();
+}
+
+/** Finish: Gym counts for the day (or for the missed day) even with time left on the mission. */
+$('#workoutFinish').addEventListener('click', () => {
+  const h = findHabit(workout.habitId);
+  if (!h) return;
+  const { day, forDay } = workout;
+  const session = workoutSession();
+  const log = session ? ensureLog(session) : null;
+  const timerWas = h.timer;
+  if (log) log.finished = Date.now();
+  h.timer = null;
+  if (forDay) h.makeups[forDay] = day;
+  else setDone(h, day, true);
+  save();
+  closeWorkout();
+  render();
+  flashDone(h.id, 'Workout complete ✓');
+  celebrate();
+  toast(`${h.name} done`, 'Undo', () => {
+    if (forDay) delete h.makeups[forDay];
+    else setDone(h, day, false);
+    if (timerWas && timerWas.end > Date.now()) h.timer = timerWas; // the mission picks up where it was
+    if (log) log.finished = null;
+    save();
+    render();
+    tick();
+  });
+});
+
+/** Give up (mission running) or Uncheck (done): both take a second tap. Logged sets stay. */
+$('#workoutQuit').addEventListener('click', () => {
+  if (!quitArmed) {
+    setQuitArmed(true);
+    return;
+  }
+  const h = findHabit(workout.habitId);
+  const { day, forDay } = workout;
+  closeWorkout();
+  if (!h) return;
+  if (h.timer) {
+    h.timer = null;
+    save();
+    render();
+    toast(`Gave up: ${h.name}`);
+    return;
+  }
+  const log = state.workouts[day];
+  const finished = log ? log.finished : null;
+  if (forDay) delete h.makeups[forDay];
+  else setDone(h, day, false);
+  if (log) log.finished = null;
+  save();
+  render();
+  toast(`Unchecked ${h.name}`, 'Undo', () => {
+    if (forDay) h.makeups[forDay] = day;
+    else setDone(h, day, true);
+    if (log) log.finished = finished;
+    save();
+    render();
+    flashDone(h.id);
+  });
+});
 
 /* Results sheet: shown once when a habit's 66 days end. Built at 90%+; otherwise offers a new round. */
 
@@ -1404,6 +2115,14 @@ function queueResults() {
 
 /* Progress: "Start new 66 days" on a habit that ended below 90% */
 
+$('#progressView').addEventListener('change', (e) => {
+  if (e.target.name !== 'lift') return;
+  liftPick = Number(e.target.value) || 0;
+  $('.lift-card').replaceWith(liftCard());
+  const again = document.getElementById(`lift-${liftPick}`);
+  if (again) again.focus({ preventScroll: true });
+});
+
 $('#progressView').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-action="restart"]');
   const h = btn && findHabit(btn.dataset.id);
@@ -1441,6 +2160,9 @@ $('#editView').addEventListener('click', (e) => {
   if (action === 'add') openHabitSheet(null, group);
   else if (action === 'edit') openHabitSheet(findHabit(id));
   else if (action === 'up' || action === 'down') move(id, action === 'up' ? -1 : 1);
+  else if (action === 'ex-add') openExerciseSheet(btn.dataset.session, null);
+  else if (action === 'ex-edit') openExerciseSheet(btn.dataset.session, btn.dataset.ex);
+  else if (action === 'block-up' || action === 'block-down') moveBlock(btn.dataset.session, Number(btn.dataset.i), action === 'block-up' ? -1 : 1);
 });
 
 $('#editView').addEventListener('change', (e) => {
@@ -1579,7 +2301,9 @@ form.addEventListener('submit', (e) => {
       else existing.schedule.push({ from: today, days });
     }
   } else {
-    state.habits.push(makeHabit(name, group, minutes, today, { scheduleDays: days }));
+    // A new "Gym" habit opens the workout log, unless another habit already does.
+    const workout = /\bgym\b/i.test(name) && !state.habits.some((h) => h.workout);
+    state.habits.push(makeHabit(name, group, minutes, today, { scheduleDays: days, workout }));
   }
 
   normalize(state.habits);
@@ -1604,6 +2328,139 @@ deleteBtn.addEventListener('click', () => {
     toast(`Deleted ${h.name}`);
   }
   sheet.close();
+  render();
+});
+
+/* Exercise sheet (add / edit an exercise in a Gym session) */
+
+const exSheet = $('#exerciseSheet');
+const exForm = $('#exerciseForm');
+const exDelete = $('#exDelete');
+let exEdit = null; // { sessionId, exId (null for a new one) }
+
+const findExercise = (s, id) => (s ? s.blocks.flat().find((x) => x.id === id) || null : null);
+const blockIndex = (s, ex) => s.blocks.findIndex((b) => b.includes(ex));
+
+/** Who the superset switch pairs with: the other exercise in its pair, or else the single
+    exercise right after it (or right before it). null when there's nobody to pair with. */
+function supersetPartner(s, ex) {
+  const i = ex ? blockIndex(s, ex) : s.blocks.length; // a new exercise goes at the end
+  const block = s.blocks[i];
+  if (block && block.length > 1) return { ex: block.find((x) => x !== ex), paired: true };
+  const next = s.blocks[i + 1];
+  const prev = s.blocks[i - 1];
+  if (next && next.length === 1) return { ex: next[0], paired: false, after: true };
+  if (prev && prev.length === 1) return { ex: prev[0], paired: false, after: false };
+  return null;
+}
+
+function openExerciseSheet(sessionId, exId) {
+  const s = findSession(sessionId);
+  if (!s) return;
+  const ex = findExercise(s, exId);
+  exEdit = { sessionId, exId: ex ? ex.id : null };
+  $('#exerciseSheetTitle').textContent = ex ? 'Edit exercise' : `New exercise · ${s.name}`;
+  $('#exName').value = ex ? ex.name : '';
+  $('#exSets').value = ex ? ex.sets : 3;
+  $('#exMin').value = ex ? ex.min : 8;
+  $('#exMax').value = ex ? ex.max : 12;
+  exForm.elements.unit.value = ex ? ex.unit : 'reps';
+  exForm.elements.rest.value = String(ex ? ex.rest : 60);
+  $('#exLower').checked = Boolean(ex && ex.lower);
+  const partner = supersetPartner(s, ex);
+  $('#supersetField').hidden = !partner;
+  $('#exSuperset').checked = Boolean(partner && partner.paired);
+  $('#supersetNote').textContent = partner ? `With ${partner.ex.name}` : '';
+  $('#exError').textContent = '';
+  exDelete.hidden = !ex;
+  exDelete.classList.remove('armed');
+  exDelete.textContent = 'Delete';
+  exSheet.showModal();
+  if (!ex) $('#exName').focus();
+}
+
+function stepSets(delta) {
+  const input = $('#exSets');
+  input.value = Math.min(10, Math.max(1, (Math.round(Number(input.value)) || 0) + delta));
+}
+$('#setsMinus').addEventListener('click', () => stepSets(-1));
+$('#setsPlus').addEventListener('click', () => stepSets(1));
+$('#exCancel').addEventListener('click', () => exSheet.close());
+
+exForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const error = $('#exError');
+  const s = findSession(exEdit && exEdit.sessionId);
+  if (!s) { exSheet.close(); return; }
+
+  const name = $('#exName').value.trim().replace(/\s+/g, ' ');
+  const sets = Math.round(Number($('#exSets').value));
+  const min = Math.round(Number($('#exMin').value));
+  const maxRaw = $('#exMax').value.trim();
+  const max = maxRaw ? Math.round(Number(maxRaw)) : min;
+  if (!name) {
+    error.textContent = 'Give the exercise a name.';
+    $('#exName').focus();
+    return;
+  }
+  if (!(sets >= 1 && sets <= 10)) {
+    error.textContent = 'Use 1 to 10 sets.';
+    return;
+  }
+  if (!(min >= 1 && min <= 999) || !(max >= min && max <= 999)) {
+    error.textContent = 'Set a target like 8 to 12 (the top can match the bottom).';
+    $('#exMin').focus();
+    return;
+  }
+
+  const fields = {
+    name,
+    sets,
+    min,
+    max,
+    unit: UNITS.includes(exForm.elements.unit.value) ? exForm.elements.unit.value : 'reps',
+    rest: nearestRest(Number(exForm.elements.rest.value) || 60),
+    lower: $('#exLower').checked,
+  };
+  let ex = findExercise(s, exEdit.exId);
+  if (ex) Object.assign(ex, fields);
+  else {
+    ex = { id: uid(), ...fields };
+    s.blocks.push([ex]);
+  }
+
+  // Superset on: join the partner shown in the sheet. Off: split the pair into two.
+  const partner = supersetPartner(s, ex);
+  const want = $('#exSuperset').checked && !$('#supersetField').hidden;
+  if (partner) {
+    const i = blockIndex(s, ex);
+    if (partner.paired && !want) s.blocks.splice(i, 1, ...s.blocks[i].map((x) => [x]));
+    else if (!partner.paired && want) {
+      if (partner.after) s.blocks.splice(i, 2, [ex, partner.ex]);
+      else s.blocks.splice(i - 1, 2, [partner.ex, ex]);
+    }
+  }
+
+  openSessions.add(s.id);
+  save();
+  exSheet.close();
+  render();
+});
+
+exDelete.addEventListener('click', () => {
+  if (!exDelete.classList.contains('armed')) {
+    exDelete.classList.add('armed');
+    exDelete.textContent = 'Tap again to delete';
+    return;
+  }
+  const s = findSession(exEdit && exEdit.sessionId);
+  const ex = findExercise(s, exEdit && exEdit.exId);
+  if (ex) {
+    // Logged sets stay in the workout history.
+    s.blocks = s.blocks.map((b) => b.filter((x) => x !== ex)).filter((b) => b.length);
+    save();
+  }
+  exSheet.close();
   render();
 });
 
