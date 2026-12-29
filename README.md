@@ -23,12 +23,17 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
   that week was missed, an optional **Makeup** shows up; finishing it counts as the missed session.
 - **Workout log.** Tapping Gym starts the mission and opens that day's session (Mon Upper A,
   Tue Lower A, Thu Upper B, Fri Lower B; a makeup opens the session that was missed), with the
-  mission countdown on top. Supersets share a card. Each set gets pounds and reps, with what you
-  did for that set last time beside it. ✓ logs the set (empty boxes take the gray numbers shown
-  in them) and starts a rest countdown: 1:00 by default, 2:30 for Back squat and Trap bar
-  deadlift. In a superset the rest starts once both exercises have that set logged. When every
-  set hit the top of its range last time, the exercise shows **↑ Add 5 lb** (upper body) or
-  **↑ Add 5–10 lb** (lower body). **Finish workout** checks Gym off even with time left.
+  mission countdown on top. Exercises are straight sets (one at a time) unless they're in one of
+  the few supersets, which share a card. Each set gets pounds and reps, with what you did for
+  that set last time beside it. ✓ logs the set (empty boxes take the gray numbers shown in them)
+  and starts a rest countdown: 1:30 after a straight set, 1:00 after each round of a superset
+  (once both exercises have that set logged), and 2:30 for Back squat, Trap bar deadlift, Bench
+  press and Overhead press. When every set hit the top of its range last time, the exercise
+  shows **↑ Add 5 lb** (upper body) or **↑ Add 5–10 lb** (lower body). **Finish workout** checks
+  Gym off even with time left.
+- **Swaps.** When the equipment's taken, **Swap** on an exercise picks one of its saved
+  alternatives (or a new one) for today. The sets are saved under the original exercise, and
+  "Last" and the add-weight note compare it with the last time you did that same alternative.
 - **Weigh in** (Morning) opens a quick input for your weight in pounds; saving checks it off.
 - **Today's checklist** grouped into Morning, Midday and Night. In the last 3 hours before
   midnight, a red "Day locks in …" warning appears if anything due today is still unchecked.
@@ -41,7 +46,7 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
   tap to uncheck. Habits without a duration check off instantly.
 - **Edit** to add, rename, delete, reorder (↑ ↓), move between groups, pick days, and set or remove
   a duration. Under **Gym program**, open a session to add, rename, remove or reorder exercises
-  and change sets, rep ranges, rest and supersets.
+  and change sets, rep ranges, rest, swaps and supersets.
 
 ## How to use it
 
@@ -55,6 +60,7 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
 | A **Makeup** (weekends) | Starts the makeup mission; when it ends, the missed session counts as done |
 | **Gym** | Starts the 60-minute mission and opens the workout. **Close** leaves it running; tap Gym again to come back |
 | ✓ next to a set | Logs it and starts the rest countdown. Tap a logged ✓ again to undo it |
+| **Swap** (workout) | Do a saved alternative today, or type a new one (it's saved for next time) |
 | **Finish workout** | Gym is done for the day, with an **Undo** button for a few seconds |
 | **Give up** / **Uncheck** (workout) | Stops the mission, or unchecks a finished Gym. Takes a second tap; logged sets stay |
 | **Today / Progress** (bottom) | Switch between the checklist and your progress |
@@ -182,5 +188,6 @@ old format to the new one. Before migrating, the app copies the old data to
 - **Weights stay on the phone** with the rest of your data. Progress shows weekly averages,
   not daily numbers.
 - **Workouts are saved per day** and keep their exercise names, so renaming or removing an
-  exercise in the program never erases what you logged. The main-lift chart finds lifts by name.
+  exercise in the program never erases what you logged. The main-lift chart finds lifts by name,
+  and leaves out days the lift was swapped for something else.
 - **The rest chime** only plays while the app is open on screen, like the mission chime.

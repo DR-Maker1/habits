@@ -39,37 +39,53 @@ const STARTING_HABITS = [
   ['Contacts out + brush teeth + retainer', 'night', 5],
 ];
 
-/* Gym program: [weekday, session name, blocks]. A block of two exercises is a superset.
-   Each exercise: [name, sets, lowest, highest, options]. */
+/* Gym program: [weekday, session name, blocks]. Each block is done on its own (straight sets);
+   a block of two is a superset. Each exercise: [name, sets, lowest, highest, options].
+   Options: lower (lower body), unit ('leg' = per leg, 'sec' = seconds), rest (seconds, fixed),
+   alts (saved swaps for when the equipment's taken). */
 const LOWER = { lower: true };
+const MAIN_REST = 150; // 2:30 for the big lifts
+const CUFF = [['Cable internal rotation', 2, 12, 15], ['Cable external rotation', 2, 12, 15]];
 const STARTING_PROGRAM = [
   [1, 'Upper A', [
-    [['Bench press', 3, 6, 8], ['Lat pulldown', 3, 8, 10]],
-    [['Incline dumbbell press', 3, 8, 12], ['Seated cable row', 3, 8, 12]],
+    CUFF,
+    [['Bench press', 3, 6, 8, { rest: MAIN_REST, alts: ['Dumbbell bench press'] }]],
+    [['Lat pulldown', 3, 8, 10, { alts: ['Pull-ups'] }]],
+    [['Incline dumbbell press', 3, 8, 12]],
+    [['Seated cable row', 3, 8, 12, { alts: ['Dumbbell row'] }]],
     [['Dumbbell shoulder press', 3, 8, 12], ['Lateral raises', 3, 12, 15]],
-    [['EZ-bar curls', 3, 10, 12], ['Tricep pushdowns', 3, 10, 12]],
+    [['Cable curls', 3, 10, 12], ['Tricep pushdowns', 3, 10, 12]],
   ]],
   [2, 'Lower A', [
-    [['Back squat', 3, 6, 8, { lower: true, rest: 150 }]],
-    [['Romanian deadlift', 3, 8, 10, LOWER], ['Hanging leg raises', 3, 10, 15]],
+    [['Back squat', 3, 6, 8, { lower: true, rest: MAIN_REST, alts: ['Leg press', 'Goblet squat'] }]],
+    [['Romanian deadlift', 3, 8, 10, LOWER]],
+    [['Hanging leg raises', 3, 10, 15]],
     [['Walking lunges', 3, 10, 10, { lower: true, unit: 'leg' }], ['Seated leg curl', 3, 10, 12, LOWER]],
-    [['Leg extensions', 3, 12, 15, LOWER], ['Standing calf raises', 3, 12, 15, LOWER]],
+    [['Leg extensions', 3, 12, 15, LOWER]],
+    [['Standing calf raises', 3, 12, 15, LOWER]],
   ]],
   [4, 'Upper B', [
-    [['Overhead press', 3, 6, 8], ['Chest-supported row', 3, 8, 10]],
-    [['Machine chest press', 3, 8, 12], ['Pull-ups', 3, 6, 10]],
+    CUFF,
+    [['Overhead press', 3, 6, 8, { rest: MAIN_REST, alts: ['Dumbbell shoulder press'] }]],
+    [['Chest-supported row', 3, 8, 10]],
+    [['Machine chest press', 3, 8, 12]],
+    [['Pull-ups', 3, 6, 10]],
     [['Cable flys', 3, 12, 15], ['Face pulls', 3, 12, 15]],
     [['Incline dumbbell curls', 3, 10, 12], ['Overhead tricep extensions', 3, 10, 12]],
   ]],
   [5, 'Lower B', [
-    [['Trap bar deadlift', 3, 5, 5, { lower: true, rest: 150 }]],
-    [['Leg press', 3, 10, 12, LOWER], ['Cable crunches', 3, 12, 15]],
-    [['Bulgarian split squats', 3, 8, 10, { lower: true, unit: 'leg' }], ['Lying leg curl', 3, 10, 12, LOWER]],
-    [['Seated calf raises', 3, 12, 15, LOWER], ['Plank', 3, 45, 45, { unit: 'sec' }]],
+    [['Trap bar deadlift', 3, 5, 5, { lower: true, rest: MAIN_REST }]],
+    [['Leg press', 3, 10, 12, LOWER]],
+    [['Bulgarian split squats', 3, 8, 10, { lower: true, unit: 'leg' }]],
+    [['Lying leg curl', 3, 10, 12, LOWER]],
+    [['Seated calf raises', 3, 12, 15, LOWER], ['Cable crunches', 3, 12, 15]],
+    [['Plank', 3, 45, 45, { unit: 'sec' }]],
   ]],
 ];
 const UNITS = ['reps', 'leg', 'sec'];         // reps, reps per leg, seconds
-const REST_CHOICES = [60, 90, 120, 150, 180]; // seconds
+const REST_CHOICES = [60, 90, 120, 150, 180]; // seconds, for a fixed rest
+const REST_STRAIGHT = 90; // automatic rest after a straight set…
+const REST_SUPERSET = 60; // …and after a round of a superset
 const MAIN_LIFTS = [['Bench press', 'Bench'], ['Back squat', 'Squat'], ['Overhead press', 'OHP'], ['Trap bar deadlift', 'Deadlift']];
 
 const ICONS = {
@@ -249,11 +265,66 @@ function makeHabit(name, group, minutes, added = dayKey(), { kind = 'check', sch
   };
 }
 
-/* Gym program: sessions (each on a weekday) made of blocks; a block of two is a superset.
-   An exercise: { id, name, sets, min, max, unit: 'reps' | 'leg' | 'sec', rest (seconds), lower }.
-   `lower` picks the weight step suggested at the top of the range: +5–10 lb instead of +5. */
-function makeExercise(name, sets = 3, min = 8, max = 12, { unit = 'reps', lower = false, rest = 60 } = {}) {
-  return { id: uid(), name, sets, min, max, unit, rest, lower };
+/* Gym program: sessions (each on a weekday) made of blocks. A block of one is straight sets;
+   a block of two is a superset.
+   An exercise: { id, name, sets, min, max, unit: 'reps' | 'leg' | 'sec', rest, lower, alts }.
+   rest: seconds, or null for automatic (1:30 after a straight set, 1:00 in a superset).
+   lower: suggests +5–10 lb instead of +5 at the top of the range.
+   alts: saved swaps, picked on the workout screen when the equipment's taken. */
+function makeExercise(name, sets = 3, min = 8, max = 12, { unit = 'reps', lower = false, rest = null, alts = [] } = {}) {
+  return { id: uid(), name, sets, min, max, unit, rest, lower, alts: [...alts] };
+}
+
+/** Rest after a set of `x` in `block`: its fixed rest, or the automatic one. */
+const restFor = (x, block) => x.rest || (block.length > 1 ? REST_SUPERSET : REST_STRAIGHT);
+
+/** Names compared loosely: case and extra spaces don't matter. */
+function norm(name) {
+  return String(name).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** Saved swaps: trimmed, no repeats, never the exercise itself. */
+function cleanAlts(list, name) {
+  const seen = new Set([norm(name)]);
+  const out = [];
+  for (const a of Array.isArray(list) ? list : []) {
+    if (typeof a !== 'string') continue;
+    const alt = a.trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!alt || seen.has(norm(alt))) continue;
+    seen.add(norm(alt));
+    out.push(alt);
+  }
+  return out.slice(0, 8);
+}
+
+/* v6 → v7: put a saved program into the busy-gym layout. Exercises that stay keep their id and
+   their sets/reps (so logged history lines up); new ones are added; EZ-bar curls give way to Cable
+   curls (their logs stay). Anything you added yourself stays, as straight sets at the end. Rest
+   becomes automatic, except the four big lifts (2:30) and any rest you'd changed yourself. */
+function relayoutProgram(saved) {
+  const layout = makeProgram();
+  const oldDefault = (x) => !Number.isFinite(x.rest) || x.rest === 60
+    || (x.rest === 150 && ['back squat', 'trap bar deadlift'].includes(norm(x.name)));
+  const restNow = (x, fresh) => (oldDefault(x) ? (fresh ? fresh.rest : null) : x.rest);
+  return saved.map((s) => {
+    if (!s || typeof s !== 'object' || !Array.isArray(s.blocks)) return s;
+    const old = s.blocks.flat().filter((x) => x && typeof x.name === 'string');
+    const target = layout.find((t) => norm(t.name) === norm(s.name));
+    if (!target) return { ...s, blocks: old.map((x) => [{ ...x, rest: restNow(x, null), alts: cleanAlts(x.alts, x.name) }]) };
+    const byName = new Map(old.map((x) => [norm(x.name), x]));
+    const used = new Set();
+    const blocks = target.blocks.map((b) => b.map((fresh) => {
+      const kept = byName.get(norm(fresh.name));
+      if (!kept) return fresh;
+      used.add(kept);
+      return { ...kept, rest: restNow(kept, fresh), alts: cleanAlts([...(kept.alts || []), ...fresh.alts], kept.name) };
+    }));
+    for (const x of old) {
+      if (used.has(x) || norm(x.name) === 'ez-bar curls') continue;
+      blocks.push([{ ...x, rest: restNow(x, null), alts: cleanAlts(x.alts, x.name) }]);
+    }
+    return { ...s, blocks };
+  });
 }
 
 function makeProgram() {
@@ -272,9 +343,12 @@ function makeProgram() {
    3. update clean() to the new shape.
    Before migrating, the old data is copied to `habits.v1.backup-v<old version>`, so progress
    can always be recovered. Never rename STORAGE_KEY: that would strand the saved data. */
-const DATA_VERSION = 6;
+const DATA_VERSION = 7;
 
 const MIGRATIONS = {
+  // v6 → v7: busy-gym program (straight sets by default, fewer supersets), automatic rest times,
+  // and saved swaps. Logged workouts aren't touched.
+  6: (d) => ({ ...d, program: Array.isArray(d.program) ? relayoutProgram(d.program) : makeProgram() }),
   // v5 → v6: workout logging. The Gym habit opens the workout log; the 4-day program is added
   // and workouts start empty. Nothing existing changes.
   5: (d) => {
@@ -414,8 +488,9 @@ function cleanExercise(x) {
     min,
     max: Math.max(min, whole(x.max, 1, 999, min)),
     unit: UNITS.includes(x.unit) ? x.unit : 'reps',
-    rest: Number.isFinite(x.rest) ? nearestRest(x.rest) : 60,
+    rest: Number.isFinite(x.rest) && x.rest > 0 ? nearestRest(x.rest) : null,
     lower: x.lower === true,
+    alts: cleanAlts(x.alts, x.name),
   };
 }
 
@@ -436,7 +511,9 @@ function cleanProgram(list) {
 
 /** A workout log, saved under the day it was done:
     { session, name, for (the missed day, for a weekend makeup), finished (time or null),
-      ex: { exerciseId: { name, sets: [{ w (lb, null = bodyweight), r (reps or seconds) } or null] } } } */
+      ex: { exerciseId: { name, sets: [{ w (lb, null = bodyweight), r (reps or seconds) } or null] } },
+      swap: { exerciseId: name of the alternative done instead } }
+    A swapped exercise's sets are saved under the original exercise. */
 function cleanWorkouts(map) {
   const out = {};
   if (!map || typeof map !== 'object') return out;
@@ -450,12 +527,17 @@ function cleanWorkouts(map) {
         : null));
       if (sets.some(Boolean)) ex[id] = { name: e.name, sets };
     }
+    const swap = {};
+    for (const [id, alt] of Object.entries(w.swap && typeof w.swap === 'object' ? w.swap : {})) {
+      if (typeof alt === 'string' && alt.trim()) swap[id] = alt.trim().slice(0, 60);
+    }
     out[day] = {
       session: typeof w.session === 'string' ? w.session : null,
       name: typeof w.name === 'string' ? w.name : '',
       for: isDayKey(w.for) ? w.for : null,
       finished: Number.isFinite(w.finished) ? w.finished : null,
       ex,
+      swap,
     };
   }
   return out;
@@ -601,7 +683,6 @@ function makeupInfo(h, today = dayKey()) {
 /* ---------- Gym program + workout logs ---------- */
 
 const findSession = (id) => state.program.find((s) => s.id === id) || null;
-const norm = (name) => name.trim().toLowerCase().replace(/\s+/g, ' ');
 
 /** The session for a day: the one on that weekday, or else the one after the last session logged. */
 function sessionFor(day) {
@@ -626,14 +707,25 @@ function targetText(ex) {
 /** One set, short: "185×8", or just "12" / "45s" without weight. */
 const setText = (set, ex) => `${set.w ? `${fmtW(set.w)}×` : ''}${set.r}${ex.unit === 'sec' ? 's' : ''}`;
 
-/** The most recent sets logged for an exercise before `before` (matched by id, or by name). */
-function exerciseHistory(ex, before) {
-  const name = norm(ex.name);
+/** The most recent sets logged before `before` for an exercise, or for its swap if `swap` is set. */
+function exerciseHistory(ex, before, swap = null) {
   const days = Object.keys(state.workouts).filter((d) => d < before).sort().reverse();
   for (const day of days) {
-    const log = state.workouts[day];
-    const entry = log.ex[ex.id] || Object.values(log.ex).find((e) => norm(e.name) === name);
-    if (entry && entry.sets.some(Boolean)) return { day, sets: entry.sets };
+    const entry = performedEntry(state.workouts[day], ex, swap);
+    if (entry) return { day, sets: entry.sets };
+  }
+  return null;
+}
+
+/** In one log, the sets of the movement done for `ex` today: the exercise itself, or the swap
+    in use. Matches the same movement by name anywhere (a swap to Pull-ups lines up with the
+    Pull-ups of Upper B), and the exercise by id when it wasn't swapped (so renaming keeps it). */
+function performedEntry(log, ex, swap) {
+  const want = norm(swap || ex.name);
+  for (const [id, entry] of Object.entries(log.ex)) {
+    if (!entry.sets.some(Boolean)) continue;
+    const done = log.swap[id];
+    if ((!swap && !done && id === ex.id) || norm(done || entry.name) === want) return entry;
   }
   return null;
 }
@@ -1255,15 +1347,18 @@ function weightChart(weeks) {
 
 let liftPick = 0; // which of MAIN_LIFTS the Progress tab shows
 
-/** [{ day, v (lb), r }]: the top set (heaviest; most reps breaks a tie) of each session with this lift. */
+/** [{ day, v (lb), r }]: the top set (heaviest; most reps breaks a tie) of each session with this
+    lift. A day it was swapped out (say, dumbbells instead of the bar) isn't the lift, so it's left out. */
 function topSets(name) {
   const key = norm(name);
   const ids = new Set(state.program.flatMap((s) => s.blocks.flat()).filter((x) => norm(x.name) === key).map((x) => x.id));
   const out = [];
   for (const day of Object.keys(state.workouts).sort()) {
     let best = null;
-    for (const [id, entry] of Object.entries(state.workouts[day].ex)) {
-      if (!ids.has(id) && norm(entry.name) !== key) continue;
+    const log = state.workouts[day];
+    for (const [id, entry] of Object.entries(log.ex)) {
+      const swap = log.swap[id];
+      if (swap ? norm(swap) !== key : !ids.has(id) && norm(entry.name) !== key) continue;
       for (const set of entry.sets) {
         if (set && set.w && (!best || set.w > best.w || (set.w === best.w && set.r > best.r))) best = set;
       }
@@ -1409,7 +1504,7 @@ function blockEdit(s, block, i) {
       block.length > 1 ? el('p', { class: 'block-tag' }, 'Superset') : null,
       ...block.map((ex) => el('button', { type: 'button', class: 'ex-row', 'data-action': 'ex-edit', 'data-session': s.id, 'data-ex': ex.id },
         el('span', { class: 'name' }, ex.name),
-        el('span', { class: 'meta' }, targetText(ex), ex.rest !== 60 ? ` · ${formatClock(ex.rest * 1000)} rest` : ''),
+        el('span', { class: 'meta' }, targetText(ex), ex.rest ? ` · ${formatClock(ex.rest * 1000)} rest` : ''),
       )),
     ),
     el('button', {
@@ -1749,14 +1844,19 @@ $('#workoutClose').addEventListener('click', () => {
 const workoutSession = () => (workout ? findSession(workout.sessionId) : null);
 const workoutLog = () => (workout ? state.workouts[workout.day] || null : null);
 
+/** The alternative being done instead of `ex` today, or null. */
+const swapFor = (ex) => (workoutLog() && workoutLog().swap[ex.id]) || null;
+
 function lastTime(ex) {
-  if (!workoutHistory.has(ex.id)) workoutHistory.set(ex.id, exerciseHistory(ex, workout.day));
-  return workoutHistory.get(ex.id);
+  const swap = swapFor(ex);
+  const key = `${ex.id}|${swap ? norm(swap) : ''}`;
+  if (!workoutHistory.has(key)) workoutHistory.set(key, exerciseHistory(ex, workout.day, swap));
+  return workoutHistory.get(key);
 }
 
 function ensureLog(session) {
   if (!state.workouts[workout.day]) {
-    state.workouts[workout.day] = { session: session.id, name: session.name, for: workout.forDay, finished: null, ex: {} };
+    state.workouts[workout.day] = { session: session.id, name: session.name, for: workout.forDay, finished: null, ex: {}, swap: {} };
   }
   return state.workouts[workout.day];
 }
@@ -1789,18 +1889,21 @@ function exerciseCard(ex) {
   const entry = log && log.ex[ex.id];
   const rows = Math.max(ex.sets, entry ? entry.sets.length : 0);
   const unit = ex.unit === 'sec' ? 'Sec' : 'Reps';
-  const card = el('div', { class: 'ex', 'data-ex': ex.id },
+  const swap = swapFor(ex);
+  const shown = swap || ex.name;
+  const card = el('div', { class: `ex${swap ? ' is-swapped' : ''}`, 'data-ex': ex.id },
     el('div', { class: 'ex-head' },
-      el('span', { class: 'name' }, ex.name),
-      el('span', { class: 'ex-target' }, targetText(ex))),
+      el('span', { class: 'name' }, shown),
+      el('button', { type: 'button', class: 'swap-btn', 'data-action': 'swap', 'aria-label': `Swap ${shown}` }, 'Swap')),
+    el('p', { class: 'ex-target' }, targetText(ex), swap ? ` · in place of ${ex.name}` : ''),
     note ? el('p', { class: 'ex-note', title: 'Every set hit the top of the range last time.' }, note) : null,
     el('div', { class: 'sets' },
       el('div', { class: 'set-labels', 'aria-hidden': 'true' },
         el('span', {}, 'Set'), el('span', {}, 'lb'), el('span', {}, unit), el('span', {}, 'Last'), el('span')),
       ...Array.from({ length: rows }, (_, i) => el('div', { class: 'set-row', 'data-i': i },
         el('span', { class: 'set-n' }, String(i + 1)),
-        el('input', { type: 'text', class: 'set-w', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'next', 'aria-label': `${ex.name}, set ${i + 1}, pounds` }),
-        el('input', { type: 'text', class: 'set-r', inputmode: 'numeric', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': `${ex.name}, set ${i + 1}, ${unit.toLowerCase()}` }),
+        el('input', { type: 'text', class: 'set-w', inputmode: 'decimal', autocomplete: 'off', enterkeyhint: 'next', 'aria-label': `${shown}, set ${i + 1}, pounds` }),
+        el('input', { type: 'text', class: 'set-r', inputmode: 'numeric', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': `${shown}, set ${i + 1}, ${unit.toLowerCase()}` }),
         el('span', { class: 'set-last' }),
         el('button', { type: 'button', class: 'set-check' }, icon('check')),
       )),
@@ -1900,7 +2003,8 @@ function restAfter(session, ex, i) {
   if (!block.filter((x) => x.sets > i).every((x) => has(x, i))) return;
   const left = session.blocks.flat().some((x) => Array.from({ length: x.sets }, (_, k) => k).some((k) => !has(x, k)));
   if (!left) return;
-  rest = { end: Date.now() + Math.max(...block.map((x) => x.rest)) * 1000, total: Math.max(...block.map((x) => x.rest)) * 1000 };
+  const seconds = Math.max(...block.map((x) => restFor(x, block)));
+  rest = { end: Date.now() + seconds * 1000, total: seconds * 1000 };
   paintRest();
   tick();
 }
@@ -1931,7 +2035,66 @@ $('#restSkip').addEventListener('click', () => {
 $('#workoutBody').addEventListener('click', (e) => {
   const check = e.target.closest('.set-check');
   if (check) toggleSet(check.closest('.set-row'));
+  const swap = e.target.closest('[data-action="swap"]');
+  if (swap) openSwap(swap.closest('.ex').dataset.ex);
 });
+
+/* Swap: do a saved alternative today (the equipment's taken). Its sets are saved under the
+   original exercise; "Last" and the add-weight note compare it with the same alternative. */
+
+const swapSheet = $('#swapSheet');
+let swapExId = null;
+
+function openSwap(exId) {
+  const ex = findExercise(workoutSession(), exId);
+  if (!ex) return;
+  swapExId = ex.id;
+  const current = swapFor(ex);
+  $('#swapTitle').textContent = `Swap ${ex.name}`;
+  $('#swapNote').textContent = `Just for today. Sets are saved under ${ex.name}.`;
+  const option = (name, original) => {
+    const on = original ? !current : Boolean(current) && norm(current) === norm(name);
+    return el('li', {}, el('button', {
+      type: 'button', class: `swap-option${on ? ' is-on' : ''}`, 'aria-pressed': String(on), 'data-name': original ? '' : name,
+    },
+      el('span', { class: 'name' }, name, original ? el('span', { class: 'tag' }, 'Original') : null),
+      el('span', { class: 'swap-mark', 'aria-hidden': 'true' }, on ? icon('check') : null)));
+  };
+  $('#swapList').replaceChildren(option(ex.name, true), ...ex.alts.map((a) => option(a, false)));
+  $('#swapNew').value = '';
+  swapSheet.showModal();
+}
+
+/** Use `name` instead of the exercise today (empty name = back to the original). */
+function applySwap(name) {
+  const session = workoutSession();
+  const ex = findExercise(session, swapExId);
+  if (!ex) return;
+  const log = ensureLog(session);
+  if (name && norm(name) !== norm(ex.name)) log.swap[ex.id] = name;
+  else delete log.swap[ex.id];
+  save();
+  swapSheet.close();
+  const card = document.querySelector(`#workoutBody .ex[data-ex="${CSS.escape(ex.id)}"]`);
+  if (card) card.replaceWith(exerciseCard(ex));
+}
+
+$('#swapList').addEventListener('click', (e) => {
+  const btn = e.target.closest('.swap-option');
+  if (btn) applySwap(btn.dataset.name);
+});
+
+// Something else: saved as a new alternative for next time too, then used today.
+$('#swapAdd').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const ex = findExercise(workoutSession(), swapExId);
+  const name = $('#swapNew').value.trim().replace(/\s+/g, ' ').slice(0, 60);
+  if (!ex || !name) return;
+  if (norm(name) !== norm(ex.name)) ex.alts = cleanAlts([...ex.alts, name], ex.name);
+  applySwap(name);
+});
+
+$('#swapCancel').addEventListener('click', () => swapSheet.close());
 
 $('#workoutBody').addEventListener('input', (e) => {
   const row = e.target.closest('.set-row');
@@ -2365,7 +2528,8 @@ function openExerciseSheet(sessionId, exId) {
   $('#exMin').value = ex ? ex.min : 8;
   $('#exMax').value = ex ? ex.max : 12;
   exForm.elements.unit.value = ex ? ex.unit : 'reps';
-  exForm.elements.rest.value = String(ex ? ex.rest : 60);
+  exForm.elements.rest.value = ex && ex.rest ? String(ex.rest) : 'auto';
+  $('#exAlts').value = ex ? ex.alts.join(', ') : '';
   $('#exLower').checked = Boolean(ex && ex.lower);
   const partner = supersetPartner(s, ex);
   $('#supersetField').hidden = !partner;
@@ -2419,8 +2583,9 @@ exForm.addEventListener('submit', (e) => {
     min,
     max,
     unit: UNITS.includes(exForm.elements.unit.value) ? exForm.elements.unit.value : 'reps',
-    rest: nearestRest(Number(exForm.elements.rest.value) || 60),
+    rest: Number(exForm.elements.rest.value) ? nearestRest(Number(exForm.elements.rest.value)) : null, // 'auto' → null
     lower: $('#exLower').checked,
+    alts: cleanAlts($('#exAlts').value.split(','), name),
   };
   let ex = findExercise(s, exEdit.exId);
   if (ex) Object.assign(ex, fields);

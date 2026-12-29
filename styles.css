@@ -1240,6 +1240,64 @@ details.session .add-btn { width: calc(100% - 20px); margin: 10px 10px 12px; min
 .segmented.five { grid-template-columns: repeat(5, 1fr); }
 .segmented.five label { font-size: 15px; font-variant-numeric: tabular-nums; }
 #exerciseForm .field .setting-note { margin-top: -4px; }
+.segmented.six { grid-template-columns: repeat(6, 1fr); }
+.segmented.six label { font-size: 14px; font-variant-numeric: tabular-nums; }
+#exerciseForm .segmented + .setting-note,
+#exerciseForm #exAlts + .setting-note { display: block; margin-top: 6px; }
+
+/* ---------- Workout: swaps ---------- */
+.ex-head { align-items: center; }
+.swap-btn {
+  flex: none;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.swap-btn:active { filter: brightness(.95); }
+p.ex-target { margin-top: 2px; }
+
+.swap { padding: 24px 20px calc(20px + env(safe-area-inset-bottom)); }
+.swap h2 { margin-bottom: 4px; }
+.swap-list { display: grid; gap: 8px; margin: 16px 0 12px; }
+.swap-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 14px 0 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: transparent;
+  text-align: left;
+}
+.swap-option.is-on { border-color: var(--accent); background: var(--done-bg); }
+.swap-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+.swap-option.is-on .swap-mark {
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  color: var(--on-accent);
+}
+.swap-mark svg { width: 16px; height: 16px; }
+.swap .swap-add {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 0; /* not the padding sheet forms get */
+}
 
 /* ---------- Toast ---------- */
 .toast {

@@ -173,6 +173,23 @@
     </footer>
   </dialog>
 
+  <!-- Swap an exercise for today -->
+  <dialog class="sheet" id="swapSheet" aria-labelledby="swapTitle">
+    <div class="swap">
+      <h2 id="swapTitle" tabindex="-1" autofocus>Swap</h2>
+      <p class="setting-note" id="swapNote"></p>
+      <ul class="swap-list" id="swapList"></ul>
+      <form class="swap-add" id="swapAdd" novalidate>
+        <input type="text" id="swapNew" maxlength="60" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Something else" aria-label="Another alternative">
+        <button type="submit" class="btn secondary">Use</button>
+      </form>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn secondary" id="swapCancel">Cancel</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Add / edit an exercise in the Gym program -->
   <dialog class="sheet" id="exerciseSheet" aria-labelledby="exerciseSheetTitle">
     <form id="exerciseForm" novalidate>
@@ -211,14 +228,22 @@
 
       <fieldset class="field">
         <legend class="field-label">Rest after a set</legend>
-        <div class="segmented five" id="restPicker">
+        <div class="segmented six" id="restPicker">
+          <input type="radio" name="rest" id="r-auto" value="auto"><label for="r-auto">Auto</label>
           <input type="radio" name="rest" id="r-60" value="60"><label for="r-60">1:00</label>
           <input type="radio" name="rest" id="r-90" value="90"><label for="r-90">1:30</label>
           <input type="radio" name="rest" id="r-120" value="120"><label for="r-120">2:00</label>
           <input type="radio" name="rest" id="r-150" value="150"><label for="r-150">2:30</label>
           <input type="radio" name="rest" id="r-180" value="180"><label for="r-180">3:00</label>
         </div>
+        <p class="setting-note">Auto: 1:30, or 1:00 in a superset.</p>
       </fieldset>
+
+      <label class="field">
+        <span class="field-label">Swaps</span>
+        <input type="text" id="exAlts" maxlength="300" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="e.g. Leg press, Goblet squat">
+        <span class="setting-note">For when the equipment's taken. Separate with commas.</span>
+      </label>
 
       <div class="field">
         <label class="switch-row">
