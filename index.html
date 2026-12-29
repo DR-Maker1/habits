@@ -52,6 +52,11 @@
     </main>
   </div>
 
+  <nav class="tabbar" aria-label="Sections">
+    <button type="button" class="tab" id="tabToday" data-tab="today" aria-current="page"><span>Today</span></button>
+    <button type="button" class="tab" id="tabProgress" data-tab="progress"><span>Progress</span></button>
+  </nav>
+
   <!-- Add / edit a habit -->
   <dialog class="sheet" id="habitSheet" aria-labelledby="habitSheetTitle">
     <form id="habitForm" novalidate>
@@ -71,7 +76,20 @@
         </div>
       </fieldset>
 
-      <div class="field">
+      <fieldset class="field">
+        <legend class="field-label">Days</legend>
+        <div class="days" id="dayPicker">
+          <input type="checkbox" id="day1" value="1"><label for="day1" title="Monday" aria-label="Monday">M</label>
+          <input type="checkbox" id="day2" value="2"><label for="day2" title="Tuesday" aria-label="Tuesday">T</label>
+          <input type="checkbox" id="day3" value="3"><label for="day3" title="Wednesday" aria-label="Wednesday">W</label>
+          <input type="checkbox" id="day4" value="4"><label for="day4" title="Thursday" aria-label="Thursday">T</label>
+          <input type="checkbox" id="day5" value="5"><label for="day5" title="Friday" aria-label="Friday">F</label>
+          <input type="checkbox" id="day6" value="6"><label for="day6" title="Saturday" aria-label="Saturday">S</label>
+          <input type="checkbox" id="day0" value="0"><label for="day0" title="Sunday" aria-label="Sunday">S</label>
+        </div>
+      </fieldset>
+
+      <div class="field" id="timedField">
         <label class="switch-row">
           <span class="field-label inline">Mission timer</span>
           <input type="checkbox" class="switch" id="habitTimed" role="switch">
@@ -109,15 +127,35 @@
     </div>
   </dialog>
 
-  <!-- End of a 66-day round -->
+  <!-- Weigh-in -->
+  <dialog class="sheet" id="weightSheet" aria-labelledby="weightTitle">
+    <form id="weightForm" novalidate>
+      <h2 id="weightTitle">Weigh in</h2>
+      <label class="weight-input">
+        <input type="text" id="weightValue" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Weight in pounds" placeholder="0.0">
+        <span>lb</span>
+      </label>
+      <p class="form-error" id="weightError" role="alert"></p>
+      <div class="sheet-actions">
+        <button type="button" class="btn danger-text" id="weightRemove">Remove</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn secondary" id="weightCancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- A habit's 66 days are over -->
   <dialog class="sheet" id="resultsSheet" aria-labelledby="resultsTitle">
     <div class="results">
       <p class="eyebrow" id="resultsRange"></p>
-      <h2 id="resultsTitle" tabindex="-1" autofocus>66 days done</h2>
+      <h2 id="resultsTitle" tabindex="-1" autofocus></h2>
       <p class="hero-pct" id="resultsPct"></p>
       <p class="hero-label" id="resultsCounts"></p>
-      <ul class="result-list" id="resultsList"></ul>
-      <button type="button" class="btn primary" id="resultsClose">Next 66 days</button>
+      <div class="stack">
+        <button type="button" class="btn primary" id="resultsRestart">Start new 66 days</button>
+        <button type="button" class="btn secondary" id="resultsClose">Not now</button>
+      </div>
     </div>
   </dialog>
 

@@ -2,14 +2,16 @@
 
 /* =========================================================
    Habits: a strict 66-day habit tracker.
-   Every habit is due every day of a 66-day round. A day you
-   miss stays missed; nothing resets. At the end of the round
-   you get your completion rate.
+   Each habit is due on its scheduled days and gets its own
+   66-day window from the day it was added. A day you miss
+   stays missed; nothing resets, it only lowers that habit's
+   completion %. Finish a window at 90%+ and the habit is Built.
    All data lives in localStorage on this device.
    ========================================================= */
 
 const STORAGE_KEY = 'habits.v1';
 const ROUND_DAYS = 66;
+const BUILT_PCT = 90;            // a window finished at this % or better marks the habit Built
 const DEFAULT_NAME = 'Dominic'; // shown in the greeting; change it anytime under Edit
 
 const GROUPS = [
@@ -19,11 +21,19 @@ const GROUPS = [
 ];
 const GROUP_IDS = GROUPS.map((g) => g.id);
 
+// Weekdays as Date.getDay() numbers: 0 = Sunday … 6 = Saturday. Shown Monday first.
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+const EVERY_DAY = [0, 1, 2, 3, 4, 5, 6];
+const GYM_DAYS = [1, 2, 4, 5]; // Mon, Tue, Thu, Fri
+
 const STARTING_HABITS = [
   ['Contacts in + brush teeth + retainer', 'morning', 5],
+  ['Weigh in', 'morning', null, { kind: 'weight' }],
   ['Creatine', 'morning', null],
   ['Stretch', 'morning', 10],
   ['Read', 'morning', 20],
+  ['Gym', 'midday', 60, { scheduleDays: GYM_DAYS, makeup: true }],
   ['Contacts out + brush teeth + retainer', 'night', 5],
 ];
 
@@ -35,6 +45,8 @@ const ICONS = {
   morning: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v2M5.6 7.6l1.4 1.4M18.4 7.6L17 9M3 15h2M19 15h2M7 15a5 5 0 0 1 10 0M3 19h18"/></svg>',
   midday: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   night: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+  today: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></svg>',
+  progress: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4v16h16"/><path d="M7.5 14.5l3.5-4 3 2.5 5-6"/></svg>',
 };
 
 /* ---------- Small helpers ---------- */
@@ -75,6 +87,19 @@ function daysBetween(a, b) {
 }
 
 const fmtShort = (key) => keyToDate(key).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+const weekday = (key) => keyToDate(key).getDay();
+
+/** Monday of the week that `key` falls in (weeks run Monday–Sunday). */
+const weekOf = (key) => shiftDay(key, weekday(key) === 0 ? -6 : 1 - weekday(key));
+
+function daysText(days) {
+  const set = new Set(days);
+  if (set.size === 7) return 'Every day';
+  if (set.size === 5 && [1, 2, 3, 4, 5].every((d) => set.has(d))) return 'Weekdays';
+  if (set.size === 2 && set.has(0) && set.has(6)) return 'Weekends';
+  return WEEK_ORDER.filter((d) => set.has(d)).map((d) => WEEKDAYS[d]).join(' ');
+}
 
 /** Build a DOM element. Children may be strings, nodes, or falsy (skipped). */
 function el(tag, attrs = {}, ...children) {
@@ -155,8 +180,35 @@ function greeting() {
 
 /* ---------- Data ---------- */
 
-function makeHabit(name, group, minutes, added = dayKey()) {
-  return { id: uid(), name, group, minutes: minutes || null, added, days: [], timer: null };
+/**
+ * A habit:
+ *   kind      'check' (tap to check off, or a mission if it has minutes) or 'weight' (weigh-in)
+ *   added     day it was created
+ *   start     first day of its current 66-day window; null once that window has ended
+ *   schedule  [{ from, days }]: weekdays it's due, each entry applying from its day on,
+ *             so changing the days never rewrites the past
+ *   makeup    true: a missed session can be made up on that week's Saturday or Sunday (Gym)
+ *   days      days it was checked off
+ *   makeups   { missedDay: dayMadeUp }
+ *   results   finished 66-day windows: { start, end, done, scheduled, pct, built }
+ *   timer     running mission { start, end, day, makeupFor? } or null
+ */
+function makeHabit(name, group, minutes, added = dayKey(), { kind = 'check', scheduleDays = EVERY_DAY, makeup = false } = {}) {
+  return {
+    id: uid(),
+    name,
+    group,
+    minutes: kind === 'weight' ? null : minutes || null,
+    kind,
+    added,
+    start: added,
+    schedule: [{ from: added, days: [...scheduleDays] }],
+    makeup,
+    days: [],
+    makeups: {},
+    results: [],
+    timer: null,
+  };
 }
 
 /* ---------- Saved data versions ----------
@@ -166,9 +218,46 @@ function makeHabit(name, group, minutes, added = dayKey()) {
    3. update clean() to the new shape.
    Before migrating, the old data is copied to `habits.v1.backup-v<old version>`, so progress
    can always be recovered. Never rename STORAGE_KEY: that would strand the saved data. */
-const DATA_VERSION = 4;
+const DATA_VERSION = 5;
 
 const MIGRATIONS = {
+  // v4 → v5: scheduled days, a 66-day window per habit (replacing the shared round),
+  // Gym on Mon/Tue/Thu/Fri with weekend makeups, a daily Weigh in, and saved weights.
+  // Every check-off is kept; each habit's window starts on the day it was added.
+  4: (d) => {
+    const today = dayKey();
+    const habits = (Array.isArray(d.habits) ? d.habits : [])
+      .filter((h) => h && typeof h.name === 'string')
+      .map((h) => {
+        const added = isDayKey(h.added) ? h.added : today;
+        return { ...h, kind: 'check', added, start: added, schedule: [{ from: added, days: [...EVERY_DAY] }], makeup: false, makeups: {}, results: [] };
+      });
+
+    // Gym: Mon, Tue, Thu, Fri as a 60-minute mission. If there's no Gym habit yet, add one.
+    let gym = habits.find((h) => /\bgym\b/i.test(h.name));
+    if (!gym) {
+      gym = makeHabit('Gym', 'midday', 60, today);
+      habits.push(gym);
+    }
+    gym.minutes = 60;
+    gym.makeup = true;
+    gym.schedule = [{ from: gym.added, days: [...GYM_DAYS] }];
+
+    // Weigh in: right after "Contacts in + brush teeth + retainer" in Morning.
+    const existing = habits.find((h) => /^weigh[\s-]?in\b/i.test(h.name));
+    if (existing) {
+      existing.kind = 'weight';
+      existing.minutes = null;
+    } else {
+      const weigh = makeHabit('Weigh in', 'morning', null, today, { kind: 'weight' });
+      const contacts = habits.findIndex((h) => h.group === 'morning' && /^contacts in\b/i.test(h.name));
+      const firstMorning = habits.findIndex((h) => h.group === 'morning');
+      habits.splice(contacts >= 0 ? contacts + 1 : Math.max(0, firstMorning), 0, weigh);
+    }
+
+    const { round, rounds, resultToShow, ...rest } = d;
+    return { ...rest, habits, weights: {}, resultsToShow: [], oldRounds: Array.isArray(rounds) ? rounds : [] };
+  },
   // v3 → v4: phone timer setting (off until the "Habit Timer" shortcut is set up).
   3: (d) => ({ ...d, phoneTimer: false }),
   // v2 → v3: night mode setting (off, so the theme keeps following the time of day).
@@ -213,11 +302,11 @@ function defaultState() {
     name: DEFAULT_NAME,
     nightMode: false,                 // true: night theme all day
     phoneTimer: false,                // true: missions also start an iPhone Clock timer via Shortcuts
-    round: { start: today },          // day 1 of the current 66-day round
-    habits: STARTING_HABITS.map(([n, g, m]) => makeHabit(n, g, m, today)),
-    removed: [],                      // habits deleted this round: their past days still count
-    rounds: [],                       // results of finished rounds
-    resultToShow: null,               // index into rounds, shown once when a round ends
+    habits: STARTING_HABITS.map(([n, g, m, extra]) => makeHabit(n, g, m, today, extra)),
+    weights: {},                      // { day: pounds }
+    resultsToShow: [],                // ids of habits whose 66 days just ended (shown once)
+    removed: [],                      // deleted habits, kept for the record
+    oldRounds: [],                    // results of the shared rounds used before v5
   };
 }
 
@@ -228,38 +317,92 @@ function normalize(habits) {
 
 const cleanDays = (days) => (Array.isArray(days) ? [...new Set(days.filter(isDayKey))] : []);
 
+function cleanSchedule(list, added) {
+  const out = (Array.isArray(list) ? list : [])
+    .filter((s) => s && isDayKey(s.from) && Array.isArray(s.days))
+    .map((s) => ({ from: s.from, days: [...new Set(s.days.filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort() }))
+    .filter((s) => s.days.length)
+    .sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  return out.length ? out : [{ from: added, days: [...EVERY_DAY] }];
+}
+
+function cleanMakeups(map) {
+  const out = {};
+  if (map && typeof map === 'object') {
+    for (const [missed, done] of Object.entries(map)) if (isDayKey(missed) && isDayKey(done)) out[missed] = done;
+  }
+  return out;
+}
+
+const count = (n) => (Number.isFinite(Number(n)) && Number(n) >= 0 ? Math.round(Number(n)) : 0);
+
 function clean(data) {
   const today = dayKey();
-  const start = data.round && isDayKey(data.round.start) && data.round.start <= today ? data.round.start : today;
 
   const habits = data.habits
     .filter((h) => h && typeof h.name === 'string')
     .map((h) => {
       const t = h.timer;
+      const kind = h.kind === 'weight' ? 'weight' : 'check';
+      const added = isDayKey(h.added) ? h.added : today;
       return {
         id: String(h.id || uid()),
         name: h.name,
         group: GROUP_IDS.includes(h.group) ? h.group : 'morning',
-        minutes: Number(h.minutes) > 0 ? Math.round(Number(h.minutes)) : null,
-        added: isDayKey(h.added) ? h.added : start,
+        minutes: kind !== 'weight' && Number(h.minutes) > 0 ? Math.round(Number(h.minutes)) : null,
+        kind,
+        added,
+        // null = its window ended (only possible with a saved result to show for it)
+        start: h.start === null && Array.isArray(h.results) && h.results.some((r) => r && isDayKey(r.start))
+          ? null
+          : isDayKey(h.start) ? h.start : added,
+        schedule: cleanSchedule(h.schedule, added),
+        makeup: h.makeup === true,
         days: cleanDays(h.days),
+        makeups: cleanMakeups(h.makeups),
+        results: (Array.isArray(h.results) ? h.results : [])
+          .filter((r) => r && isDayKey(r.start))
+          .map((r) => ({
+            start: r.start,
+            end: isDayKey(r.end) ? r.end : windowEnd(r.start),
+            done: count(r.done),
+            scheduled: count(r.scheduled),
+            pct: Number.isFinite(r.pct) ? r.pct : null,
+            built: r.built === true,
+          })),
         timer: t && Number.isFinite(t.end) && Number.isFinite(t.start)
-          ? { start: t.start, end: t.end, day: isDayKey(t.day) ? t.day : dayKey(new Date(t.start)) }
+          ? {
+            start: t.start,
+            end: t.end,
+            day: isDayKey(t.day) ? t.day : dayKey(new Date(t.start)),
+            ...(isDayKey(t.makeupFor) ? { makeupFor: t.makeupFor } : {}),
+          }
           : null,
       };
     });
 
-  const removed = (Array.isArray(data.removed) ? data.removed : [])
-    .filter((h) => h && typeof h.name === 'string' && isDayKey(h.added) && isDayKey(h.removed))
-    .map((h) => ({ name: h.name, added: h.added, removed: h.removed, days: cleanDays(h.days) }));
+  const weights = {};
+  if (data.weights && typeof data.weights === 'object') {
+    for (const [day, lb] of Object.entries(data.weights)) {
+      if (isDayKey(day) && Number.isFinite(lb) && lb > 0) weights[day] = lb;
+    }
+  }
 
-  const rounds = (Array.isArray(data.rounds) ? data.rounds : []).filter((r) => r && isDayKey(r.start));
-  const resultToShow = Number.isInteger(data.resultToShow) && rounds[data.resultToShow] ? data.resultToShow : null;
+  const ids = new Set(habits.map((h) => h.id));
+  const resultsToShow = (Array.isArray(data.resultsToShow) ? data.resultsToShow : []).filter((id) => ids.has(id));
 
   const name = typeof data.name === 'string' ? data.name.trim().slice(0, 40) : DEFAULT_NAME;
-  const nightMode = data.nightMode === true;
-  const phoneTimer = data.phoneTimer === true;
-  return { version: DATA_VERSION, name, nightMode, phoneTimer, round: { start }, habits: normalize(habits), removed, rounds, resultToShow };
+  return {
+    version: DATA_VERSION,
+    name,
+    nightMode: data.nightMode === true,
+    phoneTimer: data.phoneTimer === true,
+    habits: normalize(habits),
+    weights,
+    resultsToShow,
+    removed: Array.isArray(data.removed) ? data.removed.filter((h) => h && typeof h === 'object') : [],
+    oldRounds: Array.isArray(data.oldRounds) ? data.oldRounds.filter((r) => r && isDayKey(r.start)) : [],
+  };
 }
 
 function load() {
@@ -293,78 +436,120 @@ function setDone(h, day, done) {
   if (!done) h.days = h.days.filter((d) => d !== day);
 }
 
-/* ---------- The 66-day round ---------- */
+/* ---------- Scheduled days ---------- */
 
-const roundEnd = (start) => shiftDay(start, ROUND_DAYS - 1);
-const dayNumber = (today = dayKey()) => daysBetween(state.round.start, today) + 1;
+/** Weekdays a habit is due on, as of `day` (a schedule change only applies from its day on). */
+function scheduleOn(h, day) {
+  let days = h.schedule[0].days;
+  for (const s of h.schedule) if (s.from <= day) days = s.days;
+  return days;
+}
 
-const roundDayCache = new Map();
-function roundDays(start) {
-  if (!roundDayCache.has(start)) {
-    roundDayCache.set(start, Array.from({ length: ROUND_DAYS }, (_, i) => shiftDay(start, i)));
+const isScheduled = (h, day) => scheduleOn(h, day).includes(weekday(day));
+
+/** Done on the day itself, or made up on the weekend. */
+const completedOn = (h, day) => doneOn(h, day) || Boolean(h.makeups[day]);
+
+/* ---------- Weekend makeups (Gym) ----------
+   On Saturday and Sunday, a habit with makeups on (and not scheduled that day) offers an optional
+   "Makeup" for the earliest session missed that week. Finishing it counts as that session. */
+
+function makeupInfo(h, today = dayKey()) {
+  if (!h.makeup || !h.start) return null;
+  const wd = weekday(today);
+  if (wd !== 0 && wd !== 6) return null;
+  if (isScheduled(h, today)) return null;
+  if (h.timer) return h.timer.makeupFor ? { missed: h.timer.makeupFor, running: true } : null;
+  const doneToday = Object.keys(h.makeups).find((d) => h.makeups[d] === today);
+  if (doneToday) return { missed: doneToday, done: true };
+  for (let d = weekOf(today); d < today; d = shiftDay(d, 1)) {
+    if (d >= h.start && isScheduled(h, d) && !completedOn(h, d)) return { missed: d };
   }
-  return roundDayCache.get(start);
+  return null;
+}
+
+/* ---------- 66-day windows ----------
+   Each habit gets 66 days from the day it was added (or from when a new round was started).
+   Completion = days completed / scheduled days so far. Unscheduled days don't count either way,
+   and today only counts once it's done. Missed days never reset anything. */
+
+function windowEnd(start) {
+  return shiftDay(start, ROUND_DAYS - 1);
+}
+
+const windowDayCache = new Map();
+function windowDays(start) {
+  if (!windowDayCache.has(start)) {
+    windowDayCache.set(start, Array.from({ length: ROUND_DAYS }, (_, i) => shiftDay(start, i)));
+  }
+  return windowDayCache.get(start);
 }
 
 /** Floor, so 100% means truly perfect. */
 const percent = (done, counted) => (counted ? Math.floor((done / counted) * 100) : null);
 
-/** One habit over a round. Each day is done, missed, today (still open), future, or off
-    (before the habit was added / after it was deleted). Today only counts once it's done. */
-function habitStats(h, start = state.round.start, today = dayKey()) {
-  const from = h.added > start ? h.added : start;
-  const until = h.removed ? shiftDay(h.removed, -1) : '9999-12-31';
-  const doneDays = new Set(h.days);
+/** One habit over the window starting `start`. Each day is done, missed, today (still open),
+    future, or off (not scheduled). */
+function windowStats(h, start, today = dayKey()) {
   const cells = [];
   let done = 0;
   let missed = 0;
-
-  for (const d of roundDays(start)) {
+  for (const d of windowDays(start)) {
     if (d > today) cells.push('future');
-    else if (d < from || d > until) cells.push('off');
-    else if (doneDays.has(d)) { cells.push('done'); done++; }
+    else if (!isScheduled(h, d)) cells.push('off');
+    else if (completedOn(h, d)) { cells.push('done'); done++; }
     else if (d === today) cells.push('today');
     else { cells.push('missed'); missed++; }
   }
-  return { done, missed, counted: done + missed, pct: percent(done, done + missed), cells };
+  return {
+    done,
+    missed,
+    scheduled: done + missed,
+    pct: percent(done, done + missed),
+    cells,
+    day: Math.min(ROUND_DAYS, daysBetween(start, today) + 1),
+  };
 }
 
-function roundStats(start = state.round.start, today = dayKey()) {
-  const rows = [...state.habits, ...state.removed].map((h) => ({ h, ...habitStats(h, start, today) }));
-  const done = rows.reduce((n, r) => n + r.done, 0);
-  const missed = rows.reduce((n, r) => n + r.missed, 0);
-  return { rows, done, missed, pct: percent(done, done + missed) };
+/** 'active' (in a window), 'built' (finished at 90%+) or 'ended' (finished below; can restart). */
+function habitStatus(h) {
+  if (h.start) return 'active';
+  const last = h.results[h.results.length - 1];
+  return last && last.built ? 'built' : 'ended';
 }
 
-/** When a round's 66 days are over, save its results and start the next round. */
-function rollRound() {
+const lastResult = (h) => h.results[h.results.length - 1] || null;
+
+/** When a habit's 66 days are over, save the result and show it once. */
+function rollWindows() {
   const today = dayKey();
   let changed = false;
-
-  while (today > roundEnd(state.round.start)) {
-    changed = true;
-    const s = roundStats(state.round.start, today);
-    state.removed = [];
-    if (s.done === 0) {
-      // The app wasn't used that round: start fresh today instead of piling up empty rounds.
-      state.round.start = today;
-      break;
-    }
-    state.rounds.push({
-      start: state.round.start,
-      end: roundEnd(state.round.start),
+  for (const h of state.habits) {
+    if (!h.start || today <= windowEnd(h.start)) continue;
+    const s = windowStats(h, h.start, today);
+    h.results.push({
+      start: h.start,
+      end: windowEnd(h.start),
       done: s.done,
-      missed: s.missed,
+      scheduled: s.scheduled,
       pct: s.pct,
-      habits: s.rows.filter((r) => r.counted).map((r) => ({ name: r.h.name, done: r.done, missed: r.missed, pct: r.pct })),
+      built: s.pct != null && s.pct >= BUILT_PCT,
     });
-    state.resultToShow = state.rounds.length - 1;
-    state.round.start = shiftDay(state.round.start, ROUND_DAYS);
+    h.start = null;
+    if (!state.resultsToShow.includes(h.id)) state.resultsToShow.push(h.id);
+    changed = true;
   }
   if (changed) save();
 }
 
-const scoreClass = (pct) => (pct == null ? '' : pct >= 90 ? 'score-good' : pct >= 75 ? 'score-ok' : 'score-bad');
+function startNewRound(h) {
+  h.start = dayKey();
+  save();
+  render();
+  toast(`New 66 days: ${h.name}`);
+}
+
+const scoreClass = (pct) => (pct == null ? '' : pct >= BUILT_PCT ? 'score-good' : pct >= 75 ? 'score-ok' : 'score-bad');
 const pctText = (pct) => (pct == null ? '–' : `${pct}%`);
 
 /* ---------- Sound + vibration ---------- */
@@ -448,14 +633,21 @@ const TITLES = { edit: 'Edit habits', progress: 'Progress' };
 
 function render() {
   applyTheme();
-  rollRound();
+  rollWindows();
   renderedDay = dayKey();
   $('#dateLabel').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   $('#title').textContent = view === 'today' ? greeting() : TITLES[view];
 
   const toggle = $('#editToggle');
-  toggle.textContent = view === 'today' ? 'Edit' : 'Done';
-  toggle.classList.toggle('is-active', view !== 'today');
+  toggle.hidden = view === 'progress';
+  toggle.textContent = view === 'edit' ? 'Done' : 'Edit';
+  toggle.classList.toggle('is-active', view === 'edit');
+
+  for (const tab of document.querySelectorAll('.tab')) {
+    const current = tab.dataset.tab === (view === 'progress' ? 'progress' : 'today');
+    if (current) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
 
   $('#todayView').hidden = view !== 'today';
   $('#editView').hidden = view !== 'edit';
@@ -466,7 +658,7 @@ function render() {
   else if (view === 'edit') renderEdit();
   else renderProgress();
 
-  if (state.resultToShow != null) openResults();
+  queueResults();
 }
 
 function show(next) {
@@ -492,95 +684,99 @@ function missText(missed) {
 
 /* Today */
 
+/** What Today shows for a habit: its regular row (scheduled today, or a mission still running
+    from yesterday), an optional weekend makeup, or nothing. */
+function todayItem(h, today) {
+  if (isScheduled(h, today) || (h.timer && !h.timer.makeupFor)) return { h, regular: true };
+  const makeup = makeupInfo(h, today);
+  return makeup ? { h, makeup } : null;
+}
+
+const isDue = (h, today) => isScheduled(h, today);
+
 function renderToday() {
   const today = dayKey();
   const page = $('#todayView');
   page.replaceChildren();
 
-  const stats = roundStats(state.round.start, today);
-  const byHabit = new Map(stats.rows.map((r) => [r.h, r]));
+  const items = state.habits.map((h) => todayItem(h, today)).filter(Boolean);
 
-  page.append(roundCard(stats, today));
-
-  // The group for the current part of the day goes first and stands out (if it has habits).
+  // The group for the current part of the day goes first and stands out (if it has anything today).
   const part = partOfDay();
-  const hasNow = state.habits.some((h) => h.group === part);
+  const hasNow = items.some((it) => it.h.group === part);
   const ordered = hasNow ? [...GROUPS.filter((g) => g.id === part), ...GROUPS.filter((g) => g.id !== part)] : GROUPS;
 
   for (const group of ordered) {
-    const items = state.habits.filter((h) => h.group === group.id);
-    if (!items.length) continue;
-    const groupDone = items.filter((h) => doneOn(h, today)).length;
+    const list = items.filter((it) => it.h.group === group.id);
+    if (!list.length) continue;
+    const due = list.filter((it) => it.regular && isDue(it.h, today));
+    const groupDone = due.filter((it) => doneOn(it.h, today)).length;
     const isNow = hasNow && group.id === part;
     page.append(el('section', { class: `group${hasNow ? (isNow ? ' is-now' : ' is-later') : ''}` },
-      groupTitle(group, `${groupDone}/${items.length}`, isNow),
-      el('ul', { class: 'habits' }, ...items.map((h) => el('li', {}, habitRow(h, today, byHabit.get(h))))),
+      groupTitle(group, due.length ? `${groupDone}/${due.length}` : '', isNow),
+      el('ul', { class: 'habits' }, ...list.map((it) => el('li', {},
+        it.makeup ? makeupRow(it.h, it.makeup) : habitRow(it.h, today)))),
     ));
   }
 
   if (!state.habits.length) {
     page.append(el('p', { class: 'empty' }, 'No habits yet. Tap Edit to add one.'));
+  } else if (!items.length) {
+    page.append(el('p', { class: 'empty' }, 'Nothing scheduled today.'));
   }
 
   updateSummary();
   updateCountdowns();
 }
 
-function roundCard(stats, today) {
-  const day = dayNumber(today);
-  return el('button', {
-    type: 'button',
-    class: 'round-card',
-    'data-action': 'progress',
-    'aria-label': `Day ${day} of ${ROUND_DAYS}. ${pctText(stats.pct)} complete, ${stats.missed} missed. Open progress.`,
-  },
-    el('span', { class: 'round-top' },
-      el('span', { class: 'round-day' }, `Day ${day}`, el('span', { class: 'of' }, ` of ${ROUND_DAYS}`)),
-      el('span', { class: `round-pct ${scoreClass(stats.pct)}` }, pctText(stats.pct)),
-    ),
-    el('span', { class: 'round-bar' }, el('span', { style: `width:${(day / ROUND_DAYS) * 100}%` })),
-    el('span', { class: 'round-foot' },
-      missText(stats.missed),
-      el('span', { 'aria-hidden': 'true' }, '›'),
-    ),
-  );
-}
-
 function updateSummary() {
   if (view !== 'today') return;
   const today = dayKey();
   // Quiet by default: only says something when everything's done, or in the last 3 hours.
-  const left = state.habits.filter((h) => !doneOn(h, today)).length;
+  // Optional makeups don't count.
+  const due = state.habits.filter((h) => isDue(h, today));
+  const left = due.filter((h) => !doneOn(h, today)).length;
   const mins = minutesToMidnight();
   const summary = $('#summary');
   let text = '';
-  if (state.habits.length && !left) text = 'All done ✓';
+  if (due.length && !left) text = 'All done ✓';
   else if (left && mins <= 180) text = `Day locks in ${Math.floor(mins / 60) ? `${Math.floor(mins / 60)}h ` : ''}${mins % 60}m`;
   summary.textContent = text;
   summary.hidden = !text;
-  summary.classList.toggle('all-done', Boolean(state.habits.length && !left));
+  summary.classList.toggle('all-done', Boolean(due.length && !left));
   summary.classList.toggle('urgent', Boolean(left));
 }
 
-function habitRow(h, today, s) {
+/** The line under a habit's name: its 66-day %, or Built / Ended once the window is over. */
+function statusMeta(h, s) {
+  const status = habitStatus(h);
+  if (status === 'built') return el('span', { class: 'meta built-text' }, 'Built ✓');
+  if (status === 'ended') return el('span', { class: 'meta' }, `Ended · ${pctText(lastResult(h).pct)}`);
+  if (s.pct == null) return null;
+  return el('span', { class: 'meta' }, `${s.pct}%`, s.missed ? ' · ' : '', s.missed ? missText(s.missed) : null);
+}
+
+function habitRow(h, today) {
   const done = doneOn(h, today);
   const running = Boolean(h.timer);
+  const s = h.start ? windowStats(h, h.start, today) : null;
 
   let side = null;
   if (running) side = el('span', { class: 'countdown' });
   else if (h.minutes && !done) side = el('span', { class: 'pill' }, formatMinutes(h.minutes));
 
   const armed = uncheckArmed === h.id;
+  const status = habitStatus(h);
   const label = [
     h.name,
-    done ? 'done today' : running ? 'mission running' : h.minutes ? `${formatMinutes(h.minutes)} mission` : 'not done yet',
-    s.pct == null ? 'first day' : `${s.pct}% complete, ${s.missed} missed`,
+    done ? 'done today' : running ? 'mission running' : h.kind === 'weight' ? 'tap to weigh in' : h.minutes ? `${formatMinutes(h.minutes)} mission` : 'not done yet',
+    status === 'built' ? 'built' : status === 'ended' ? `ended at ${pctText(lastResult(h).pct)}` : s.pct == null ? null : `${s.pct}% complete, ${s.missed} missed`,
     armed && 'tap again to uncheck',
   ].filter(Boolean).join(', ');
 
   return el('button', {
     type: 'button',
-    class: ['habit', done && 'is-done', running && 'is-running'].filter(Boolean).join(' '),
+    class: ['habit', done && 'is-done', running && 'is-running', !s && 'no-strip'].filter(Boolean).join(' '),
     'data-id': h.id,
     'aria-label': label,
   },
@@ -592,12 +788,43 @@ function habitRow(h, today, s) {
         ? el('span', { class: 'meta live' }, 'In progress')
         : armed
           ? el('span', { class: 'meta miss-text' }, 'Tap again to uncheck')
-          : s.pct == null
-          ? null
-          : el('span', { class: 'meta' }, `${s.pct}%`, s.missed ? ' · ' : '', s.missed ? missText(s.missed) : null),
+          : statusMeta(h, s),
     ),
     el('span', { class: 'side' }, side),
-    strip(s.cells),
+    s ? strip(s.cells) : null,
+  );
+}
+
+/** An optional weekend makeup for a missed session this week. */
+function makeupRow(h, info) {
+  const { missed, done, running } = info;
+  const armed = uncheckArmed === h.id;
+  const forDay = WEEKDAYS[weekday(missed)];
+
+  let side = null;
+  if (running) side = el('span', { class: 'countdown' });
+  else if (h.minutes && !done) side = el('span', { class: 'pill' }, formatMinutes(h.minutes));
+
+  let meta;
+  if (running) meta = el('span', { class: 'meta live' }, 'In progress');
+  else if (armed) meta = el('span', { class: 'meta miss-text' }, 'Tap again to uncheck');
+  else if (done) meta = el('span', { class: 'meta' }, `Made up ${forDay}`);
+  else meta = el('span', { class: 'meta' }, `Optional · for ${forDay}`);
+
+  return el('button', {
+    type: 'button',
+    class: ['habit', 'is-makeup', 'no-strip', done && 'is-done', running && 'is-running'].filter(Boolean).join(' '),
+    'data-id': h.id,
+    'data-makeup': missed,
+    'aria-label': `${h.name} makeup for ${forDay}, optional, ${done ? 'done' : running ? 'running' : 'not done'}${armed ? ', tap again to uncheck' : ''}`,
+  },
+    el('span', { class: 'check', 'aria-hidden': 'true' },
+      running ? null : done ? icon('check') : h.minutes ? icon('play') : null),
+    el('span', { class: 'body' },
+      el('span', { class: 'name' }, h.name, el('span', { class: 'tag makeup-tag' }, 'Makeup')),
+      meta,
+    ),
+    el('span', { class: 'side' }, side),
   );
 }
 
@@ -626,58 +853,197 @@ function renderProgress() {
   const page = $('#progressView');
   page.replaceChildren();
 
-  const s = roundStats(state.round.start, today);
-  const day = dayNumber(today);
-  const tile = (value, label, cls = '') => el('div', { class: 'tile' }, el('b', { class: cls }, String(value)), el('span', {}, label));
+  if (state.habits.some((h) => h.kind === 'weight') || Object.keys(state.weights).length) {
+    page.append(weightCard(today));
+  }
 
-  page.append(el('section', { class: 'hero' },
-    el('p', { class: `hero-pct ${scoreClass(s.pct)}` }, pctText(s.pct)),
-    el('p', { class: 'hero-range' }, `Day ${day} of ${ROUND_DAYS} · ${fmtShort(state.round.start)} – ${fmtShort(roundEnd(state.round.start))}`),
-    el('div', { class: 'tiles' },
-      tile(s.done, 'done'),
-      tile(s.missed, 'missed', s.missed ? 'miss-text' : ''),
-      tile(ROUND_DAYS - day, 'days to go'),
-    ),
-  ));
-
-  const rows = s.rows.filter((r) => !r.h.removed || r.counted);
-  if (rows.length) {
+  if (state.habits.length) {
     page.append(el('section', { class: 'group' },
-      el('h2', { class: 'group-title' }, el('span', {}, 'By habit')),
-      el('ul', { class: 'habits' }, ...rows.map((r) => el('li', {}, el('div', { class: 'stat-row' },
-        el('div', { class: 'stat-top' },
-          el('span', { class: 'name' }, r.h.name, r.h.removed ? el('span', { class: 'tag' }, 'deleted') : null),
-          el('span', { class: `stat-pct ${scoreClass(r.pct)}` }, pctText(r.pct)),
-        ),
-        strip(r.cells, 'tall'),
-        el('span', { class: 'meta' }, `${r.done} done · `, missText(r.missed)),
-      )))),
+      el('h2', { class: 'group-title' }, el('span', {}, '66 days')),
+      el('ul', { class: 'habits' }, ...state.habits.map((h) => el('li', {}, habitProgress(h, today)))),
     ));
   }
 
-  if (state.rounds.length) {
+  // Results from the shared rounds used before each habit had its own 66 days.
+  if (state.oldRounds.length) {
     page.append(el('section', { class: 'group' },
-      el('h2', { class: 'group-title' }, el('span', {}, 'Past rounds')),
-      el('ul', { class: 'habits' }, ...[...state.rounds].reverse().map((r) => el('li', {},
+      el('h2', { class: 'group-title' }, el('span', {}, 'Earlier rounds')),
+      el('ul', { class: 'habits' }, ...[...state.oldRounds].reverse().map((r) => el('li', {},
         el('details', { class: 'past' },
           el('summary', {},
-            el('span', {}, `${fmtShort(r.start)} – ${fmtShort(r.end)}`),
+            el('span', {}, `${fmtShort(r.start)} – ${fmtShort(r.end || windowEnd(r.start))}`),
             el('span', { class: `stat-pct ${scoreClass(r.pct)}` }, pctText(r.pct)),
           ),
-          resultList(r),
-          el('p', { class: 'meta past-meta' }, `${r.done} done · `, missText(r.missed)),
+          el('ul', { class: 'result-list' }, ...(Array.isArray(r.habits) ? r.habits : []).map((x) => el('li', {},
+            el('span', {}, String(x.name)),
+            el('span', { class: scoreClass(x.pct) }, pctText(x.pct)),
+          ))),
         ),
       ))),
     ));
   }
-
 }
 
-function resultList(r) {
-  return el('ul', { class: 'result-list' }, ...r.habits.map((x) => el('li', {},
-    el('span', {}, x.name),
-    el('span', { class: scoreClass(x.pct) }, pctText(x.pct)),
-  )));
+/** One habit's 66 days: running %, or Built / Ended (with a new round on offer). */
+function habitProgress(h, today) {
+  const status = habitStatus(h);
+  const res = lastResult(h);
+  const start = h.start || res.start;
+  const s = windowStats(h, start, h.start ? today : shiftDay(res.end, 1)); // a finished window is all past
+  const pct = h.start ? s.pct : res.pct;
+  const days = scheduleOn(h, today);
+  const range = `${fmtShort(start)} – ${fmtShort(windowEnd(start))}`;
+
+  let line;
+  if (status === 'active') line = `Day ${s.day} of ${ROUND_DAYS}${s.scheduled ? ` · ${s.done} of ${s.scheduled} days` : ''}`;
+  else line = `${range} · ${res.done} of ${res.scheduled} days`;
+
+  return el('div', { class: 'stat-row' },
+    el('div', { class: 'stat-top' },
+      el('span', { class: 'name' }, h.name,
+        status === 'built' ? el('span', { class: 'tag built-tag' }, 'Built ✓') : null,
+        status === 'ended' ? el('span', { class: 'tag' }, 'Ended') : null),
+      el('span', { class: `stat-pct ${scoreClass(pct)}` }, pctText(pct)),
+    ),
+    strip(s.cells, 'tall'),
+    el('span', { class: 'meta' }, line, days.length < 7 ? ` · ${daysText(days)}` : ''),
+    status === 'ended'
+      ? el('button', { type: 'button', class: 'btn secondary small-btn', 'data-action': 'restart', 'data-id': h.id }, 'Start new 66 days')
+      : null,
+  );
+}
+
+/* Weight: weekly averages only. Daily numbers stay out of the way. */
+
+const round1 = (n) => Math.round(n * 10) / 10;
+const fmtLb = (n) => n.toFixed(1);
+
+function weeklyWeights() {
+  const byWeek = new Map();
+  for (const [day, lb] of Object.entries(state.weights)) {
+    const week = weekOf(day);
+    if (!byWeek.has(week)) byWeek.set(week, []);
+    byWeek.get(week).push(lb);
+  }
+  return [...byWeek]
+    .map(([week, list]) => ({ week, avg: list.reduce((a, b) => a + b, 0) / list.length, n: list.length }))
+    .sort((a, b) => (a.week < b.week ? -1 : 1));
+}
+
+function weightCard(today) {
+  const weeks = weeklyWeights();
+  const thisWeek = weeks.find((w) => w.week === weekOf(today));
+  const lastWeek = weeks.find((w) => w.week === shiftDay(weekOf(today), -7));
+
+  let change = '';
+  if (thisWeek && lastWeek) {
+    const diff = round1(round1(thisWeek.avg) - round1(lastWeek.avg));
+    change = diff === 0 ? 'Same as last week' : `${diff < 0 ? '▼' : '▲'} ${fmtLb(Math.abs(diff))} lb from last week`;
+  } else if (thisWeek) {
+    change = 'No weigh-ins last week';
+  } else {
+    change = 'No weigh-ins yet this week';
+  }
+
+  const card = el('section', { class: 'weight-card' },
+    el('p', { class: 'eyebrow' }, 'This week'),
+    el('p', { class: 'weight-avg' },
+      thisWeek ? fmtLb(round1(thisWeek.avg)) : '–',
+      el('span', { class: 'unit' }, ' lb avg')),
+    el('p', { class: 'weight-change' }, change),
+  );
+
+  if (weeks.length >= 2) {
+    card.append(weightChart(weeks));
+    card.append(el('details', { class: 'weeks' },
+      el('summary', {}, 'Weekly averages'),
+      el('ul', { class: 'result-list' }, ...[...weeks].reverse().map((w) => el('li', {},
+        el('span', {}, `Week of ${fmtShort(w.week)}`),
+        el('span', {}, `${fmtLb(round1(w.avg))} lb`),
+      ))),
+    ));
+  } else if (weeks.length) {
+    card.append(el('p', { class: 'meta chart-note' }, 'Your trend line starts after two weeks.'));
+  }
+  return card;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs = {}, ...children) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  for (const c of children) if (c != null) node.append(c);
+  return node;
+}
+
+/** Line chart of weekly averages: one series, recessive grid, tap or hover for a week's value. */
+function weightChart(weeks) {
+  const W = 320;
+  const H = 150;
+  const pad = { l: 38, r: 12, t: 14, b: 24 };
+  const first = weeks[0].week;
+  const last = weeks[weeks.length - 1].week;
+  const span = Math.max(1, daysBetween(first, last) / 7);
+  const vals = weeks.map((w) => w.avg);
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  const room = Math.max(0.5, (max - min) * 0.18);
+  const lo = min - room;
+  const hi = max + room;
+  const x = (w) => pad.l + (daysBetween(first, w.week) / 7 / span) * (W - pad.l - pad.r);
+  const y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
+  const pts = weeks.map((w) => ({ w, x: x(w), y: y(w.avg) }));
+
+  const grid = [...new Set([round1(min), round1(max)])].map((v) => svgEl('g', { class: 'grid' },
+    svgEl('line', { x1: pad.l, x2: W - pad.r, y1: y(v), y2: y(v) }),
+    svgEl('text', { x: pad.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, fmtLb(v)),
+  ));
+
+  const cross = svgEl('line', { class: 'cross', y1: pad.t, y2: H - pad.b, visibility: 'hidden' });
+  const dots = pts.map((p) => svgEl('circle', { class: 'dot', cx: p.x, cy: p.y, r: 4 }));
+
+  const svg = svgEl('svg', {
+    class: 'chart',
+    viewBox: `0 0 ${W} ${H}`,
+    role: 'img',
+    'aria-label': `Weekly average weight over ${weeks.length} weeks, from ${fmtLb(round1(weeks[0].avg))} to ${fmtLb(round1(weeks[weeks.length - 1].avg))} pounds.`,
+  },
+    ...grid,
+    svgEl('text', { class: 'axis', x: pad.l, y: H - 6, 'text-anchor': 'start' }, fmtShort(first)),
+    svgEl('text', { class: 'axis', x: W - pad.r, y: H - 6, 'text-anchor': 'end' }, fmtShort(last)),
+    cross,
+    svgEl('polyline', { class: 'line', points: pts.map((p) => `${p.x},${p.y}`).join(' ') }),
+    ...dots,
+  );
+
+  const tip = el('div', { class: 'chart-tip', hidden: true });
+  const wrap = el('div', { class: 'chart-wrap' }, svg, tip);
+
+  const showAt = (clientX) => {
+    const box = svg.getBoundingClientRect();
+    const sx = ((clientX - box.left) / box.width) * W;
+    let i = 0;
+    pts.forEach((p, j) => { if (Math.abs(p.x - sx) < Math.abs(pts[i].x - sx)) i = j; });
+    const p = pts[i];
+    cross.setAttribute('x1', p.x);
+    cross.setAttribute('x2', p.x);
+    cross.setAttribute('visibility', 'visible');
+    dots.forEach((d, j) => d.classList.toggle('on', j === i));
+    tip.textContent = `Week of ${fmtShort(p.w.week)} · ${fmtLb(round1(p.w.avg))} lb`;
+    tip.hidden = false;
+    const left = (p.x / W) * box.width;
+    tip.style.left = `${Math.min(Math.max(left, 70), box.width - 70)}px`;
+    tip.style.top = `${(p.y / H) * box.height - 12}px`;
+  };
+  const hide = () => {
+    cross.setAttribute('visibility', 'hidden');
+    dots.forEach((d) => d.classList.remove('on'));
+    tip.hidden = true;
+  };
+  svg.addEventListener('pointerdown', (e) => showAt(e.clientX));
+  svg.addEventListener('pointermove', (e) => showAt(e.clientX));
+  svg.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
+  return wrap;
 }
 
 /* Edit */
@@ -716,7 +1082,9 @@ function renderEdit() {
 }
 
 function editRow(h, { canUp, canDown }) {
-  const kind = h.minutes ? `${formatMinutes(h.minutes)} mission` : 'Instant';
+  const type = h.kind === 'weight' ? 'Weigh-in' : h.minutes ? `${formatMinutes(h.minutes)} mission` : 'Instant';
+  const days = scheduleOn(h, dayKey());
+  const kind = days.length < 7 ? `${type} · ${daysText(days)}` : type;
   return el('div', { class: 'edit-row' },
     el('button', { type: 'button', class: 'edit-main', 'data-action': 'edit', 'data-id': h.id },
       el('span', { class: 'name' }, h.name),
@@ -750,12 +1118,8 @@ function flashDone(id, label) {
 /* ---------- Today: tapping ---------- */
 
 $('#todayView').addEventListener('click', (e) => {
-  if (e.target.closest('[data-action="progress"]')) {
-    show('progress');
-    return;
-  }
   const row = e.target.closest('.habit');
-  if (row) tapHabit(row.dataset.id);
+  if (row) tapHabit(row.dataset.id, row.dataset.makeup || null);
 });
 
 /* A finished mission took real time, so one stray tap shouldn't throw it away:
@@ -770,7 +1134,16 @@ function setUncheckArmed(id) {
   render();
 }
 
-function tapHabit(id) {
+function startMission(h, makeupFor = null) {
+  const now = Date.now();
+  h.timer = { start: now, end: now + h.minutes * 60_000, day: dayKey(), ...(makeupFor ? { makeupFor } : {}) };
+  save();
+  render();
+  tick();
+  if (state.phoneTimer) startPhoneTimer(h.minutes);
+}
+
+function tapHabit(id, makeupFor = null) {
   const h = findHabit(id);
   if (!h) return;
   const today = dayKey();
@@ -779,6 +1152,16 @@ function tapHabit(id) {
 
   if (h.timer) {
     openMission(h);
+    return;
+  }
+
+  if (makeupFor) {
+    tapMakeup(h, makeupFor, confirmed);
+    return;
+  }
+
+  if (h.kind === 'weight') {
+    openWeighIn(h);
     return;
   }
 
@@ -800,12 +1183,7 @@ function tapHabit(id) {
   }
 
   if (h.minutes) {
-    const now = Date.now();
-    h.timer = { start: now, end: now + h.minutes * 60_000, day: today };
-    save();
-    render();
-    tick();
-    if (state.phoneTimer) startPhoneTimer(h.minutes);
+    startMission(h);
     return;
   }
 
@@ -814,6 +1192,82 @@ function tapHabit(id) {
   render();
   flashDone(h.id);
 }
+
+/** Weekend makeup: start it (or check it off), or uncheck one done today. */
+function tapMakeup(h, missed, confirmed) {
+  const today = dayKey();
+  if (h.makeups[missed] === today) {
+    if (h.minutes && !confirmed) {
+      setUncheckArmed(h.id);
+      return;
+    }
+    delete h.makeups[missed];
+    save();
+    render();
+    toast(`Unchecked ${h.name} makeup`, 'Undo', () => {
+      h.makeups[missed] = today;
+      save();
+      render();
+      flashDone(h.id);
+    });
+    return;
+  }
+  if (h.minutes) {
+    startMission(h, missed);
+    return;
+  }
+  h.makeups[missed] = today;
+  save();
+  render();
+  flashDone(h.id);
+}
+
+/* Weigh-in sheet: today's weight in pounds. Saving checks the habit off. */
+
+const weightSheet = $('#weightSheet');
+const weightInput = $('#weightValue');
+let weighHabitId = null;
+
+function openWeighIn(h) {
+  const today = dayKey();
+  weighHabitId = h.id;
+  const current = state.weights[today];
+  weightInput.value = current != null ? fmtLb(current) : '';
+  $('#weightError').textContent = '';
+  $('#weightRemove').hidden = current == null;
+  weightSheet.showModal();
+  weightInput.focus();
+}
+
+$('#weightForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const lb = Number(weightInput.value.trim().replace(',', '.'));
+  if (!Number.isFinite(lb) || lb < 50 || lb > 700) {
+    $('#weightError').textContent = 'Enter your weight in pounds, like 182.4.';
+    weightInput.focus();
+    return;
+  }
+  const today = dayKey();
+  const h = findHabit(weighHabitId);
+  state.weights[today] = round1(lb);
+  if (h) setDone(h, today, true);
+  save();
+  weightSheet.close();
+  render();
+  if (h) flashDone(h.id);
+});
+
+$('#weightRemove').addEventListener('click', () => {
+  const today = dayKey();
+  const h = findHabit(weighHabitId);
+  delete state.weights[today];
+  if (h) setDone(h, today, false);
+  save();
+  weightSheet.close();
+  render();
+});
+
+$('#weightCancel').addEventListener('click', () => weightSheet.close());
 
 /* ---------- Mission timers ----------
    A running mission is stored as an end time, so it stays correct while the
@@ -836,9 +1290,10 @@ function settleTimers() {
 
   for (const h of state.habits) {
     if (!h.timer || h.timer.end > now) continue;
-    const { day, end } = h.timer;
+    const { day, end, makeupFor } = h.timer;
     h.timer = null;
-    setDone(h, day, true);
+    if (makeupFor) h.makeups[makeupFor] = day; // counts as the missed session
+    else setDone(h, day, true);
     finished.push({ h, late: now - end });
   }
   if (!finished.length) return;
@@ -896,35 +1351,79 @@ $('#missionStop').addEventListener('click', () => {
 
 $('#missionKeep').addEventListener('click', closeMission);
 
-/* Results sheet: shown once when a round ends */
+/* Results sheet: shown once when a habit's 66 days end. Built at 90%+; otherwise offers a new round. */
+
+let resultsHabitId = null;
 
 function openResults() {
   const sheet = $('#resultsSheet');
-  const r = state.rounds[state.resultToShow];
+  if (sheet.open || document.querySelector('dialog[open]')) return;
+  const h = findHabit(state.resultsToShow[0]);
+  const r = h && lastResult(h);
   if (!r) {
-    state.resultToShow = null;
+    state.resultsToShow.shift();
     save();
     return;
   }
-  if (sheet.open) return;
-  $('#resultsRange').textContent = `${fmtShort(r.start)} – ${fmtShort(r.end)}`;
+  resultsHabitId = h.id;
+  $('#resultsRange').textContent = `66 days · ${fmtShort(r.start)} – ${fmtShort(r.end)}`;
+  $('#resultsTitle').textContent = h.name;
   const pct = $('#resultsPct');
   pct.textContent = pctText(r.pct);
   pct.className = `hero-pct ${scoreClass(r.pct)}`;
-  $('#resultsCounts').replaceChildren(`${r.done} done · `, missText(r.missed));
-  $('#resultsList').replaceWith(Object.assign(resultList(r), { id: 'resultsList' }));
+  $('#resultsCounts').textContent = `${r.built ? 'Built ✓ · ' : ''}${r.done} of ${r.scheduled} days`;
+  $('#resultsRestart').hidden = r.built;
+  $('#resultsClose').textContent = r.built ? 'Done' : 'Not now';
   sheet.showModal();
 }
 
-$('#resultsClose').addEventListener('click', () => $('#resultsSheet').close());
-$('#resultsSheet').addEventListener('close', () => {
-  state.resultToShow = null;
+/** Take the habit off the to-show list right away, so nothing can show its sheet twice. */
+function closeResults() {
+  state.resultsToShow = state.resultsToShow.filter((id) => id !== resultsHabitId);
+  resultsHabitId = null;
   save();
+  const sheet = $('#resultsSheet');
+  if (sheet.open) sheet.close();
+}
+
+$('#resultsRestart').addEventListener('click', () => {
+  const h = findHabit(resultsHabitId);
+  closeResults();
+  if (h) startNewRound(h);
 });
+$('#resultsClose').addEventListener('click', closeResults);
+$('#resultsSheet').addEventListener('close', () => {
+  if (resultsHabitId) closeResults(); // closed some other way (Escape, tapping outside)
+  queueResults();                     // then the next habit that finished, if any
+});
+
+/** Show the next finished habit after a short pause (never in the middle of another sheet). */
+function queueResults() {
+  if (state.resultsToShow.length) setTimeout(openResults, 350);
+}
+
+/* Progress: "Start new 66 days" on a habit that ended below 90% */
+
+$('#progressView').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-action="restart"]');
+  const h = btn && findHabit(btn.dataset.id);
+  if (h) startNewRound(h);
+});
+
+/* ---------- Tabs ---------- */
+
+$('#tabToday').prepend(icon('today'));
+$('#tabProgress').prepend(icon('progress'));
+for (const tab of document.querySelectorAll('.tab')) {
+  tab.addEventListener('click', () => {
+    if (tab.dataset.tab === 'today' && view === 'today') return;
+    show(tab.dataset.tab);
+  });
+}
 
 /* ---------- Edit mode ---------- */
 
-$('#editToggle').addEventListener('click', () => show(view === 'today' ? 'edit' : 'today'));
+$('#editToggle').addEventListener('click', () => show(view === 'edit' ? 'today' : 'edit'));
 
 /* ---------- Night mode ---------- */
 
@@ -989,11 +1488,16 @@ const minutesInput = $('#habitMinutes');
 const deleteBtn = $('#deleteBtn');
 let sheetHabitId = null;
 
+const dayInputs = [...document.querySelectorAll('#dayPicker input')];
+
 function openHabitSheet(h, group = 'morning') {
   sheetHabitId = h ? h.id : null;
   $('#habitSheetTitle').textContent = h ? 'Edit habit' : 'New habit';
   nameInput.value = h ? h.name : '';
   form.elements.group.value = h ? h.group : group;
+  const days = h ? scheduleOn(h, dayKey()) : EVERY_DAY;
+  for (const input of dayInputs) input.checked = days.includes(Number(input.value));
+  $('#timedField').hidden = Boolean(h && h.kind === 'weight'); // a weigh-in is never a mission
   timedInput.checked = Boolean(h && h.minutes);
   minutesInput.value = h && h.minutes ? h.minutes : 10;
   $('#formError').textContent = '';
@@ -1038,8 +1542,17 @@ form.addEventListener('submit', (e) => {
     return;
   }
 
+  const days = dayInputs.filter((i) => i.checked).map((i) => Number(i.value)).sort();
+  if (!days.length) {
+    error.textContent = 'Pick at least one day.';
+    return;
+  }
+
+  const existing = sheetHabitId && findHabit(sheetHabitId);
+  const isWeight = Boolean(existing && existing.kind === 'weight');
+
   let minutes = null;
-  if (timedInput.checked) {
+  if (timedInput.checked && !isWeight) {
     minutes = Math.round(Number(minutesInput.value));
     if (!Number.isFinite(minutes) || minutes < 1 || minutes > 600) {
       error.textContent = 'Use a duration between 1 and 600 minutes.';
@@ -1048,7 +1561,7 @@ form.addEventListener('submit', (e) => {
     }
   }
 
-  const existing = sheetHabitId && findHabit(sheetHabitId);
+  const today = dayKey();
   if (existing) {
     existing.name = name;
     if (existing.group !== group) {
@@ -1059,8 +1572,14 @@ form.addEventListener('submit', (e) => {
     }
     existing.minutes = minutes;
     if (!minutes) existing.timer = null; // duration removed: cancel any running mission
+    // New days apply from today on; past days keep the schedule they had.
+    if (scheduleOn(existing, today).join() !== days.join()) {
+      const last = existing.schedule[existing.schedule.length - 1];
+      if (last.from === today) last.days = days;
+      else existing.schedule.push({ from: today, days });
+    }
   } else {
-    state.habits.push(makeHabit(name, group, minutes));
+    state.habits.push(makeHabit(name, group, minutes, today, { scheduleDays: days }));
   }
 
   normalize(state.habits);
@@ -1077,13 +1596,10 @@ deleteBtn.addEventListener('click', () => {
   }
   const h = findHabit(sheetHabitId);
   if (h) {
-    const today = dayKey();
-    const past = habitStats({ ...h, removed: today });
     state.habits = state.habits.filter((x) => x !== h);
-    // Its days so far this round stay in the score, so deleting can't hide misses.
-    if (past.counted) {
-      state.removed.push({ name: h.name, added: h.added, removed: today, days: h.days.filter((d) => d >= state.round.start) });
-    }
+    // Keep its history on record.
+    state.removed.push({ name: h.name, added: h.added, removed: dayKey(), days: h.days, makeups: h.makeups, results: h.results });
+    state.resultsToShow = state.resultsToShow.filter((id) => id !== h.id);
     save();
     toast(`Deleted ${h.name}`);
   }

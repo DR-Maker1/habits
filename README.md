@@ -8,25 +8,30 @@ it under **Edit**), puts the current part of the day first, and gives a small gl
 check something off.
 Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
 
-**The rule: every habit, every day, for 66 days. Missed days stay missed.**
+**The rule: each habit gets 66 days. Missed days stay missed; they only lower its %.**
 
-- **One 66-day round.** All habits share it. Day 1 is the first day you open the app. Every day,
-  each habit is either done or missed. Nothing resets, and past days can't be changed.
-- **Completion rate.** Your score is the share of habit-days you completed, e.g. 86%. It's always
-  on screen, rounded *down* (100% only if you've missed nothing) and colored: green 90%+, amber
-  75–89%, red below 75%. Today only counts once you check something off; unchecked habits become
-  misses at midnight.
+- **Scheduled days.** Each habit is due on the weekdays you pick (every day by default) and only
+  shows on Today on those days. Unscheduled days never count as misses. Changing a habit's days
+  applies from today on; past days keep the schedule they had.
+- **Your own 66 days per habit.** Each habit's 66-day window starts the day it was added.
+  Its completion % = days completed ÷ days scheduled so far, rounded *down* (100% only if you've
+  missed nothing) and colored: green 90%+, amber 75–89%, red below 75%. Today only counts once
+  it's checked; unchecked habits become misses at midnight. Nothing ever resets.
+- **Built.** When a habit's 66 days end at 90% or better, it's marked **Built ✓**. Below that,
+  you see the final % and can start a new 66 days (right away, or later from Progress).
+- **Gym** is a 60-minute mission on Mon, Tue, Thu and Fri. On Saturday and Sunday, if a session
+  that week was missed, an optional **Makeup** shows up; finishing it counts as the missed session.
+- **Weigh in** (Morning) opens a quick input for your weight in pounds; saving checks it off.
 - **Today's checklist** grouped into Morning, Midday and Night. In the last 3 hours before
-  midnight, a red "Day locks in …" warning appears if anything is still unchecked.
-- **Day strip.** Each habit has a strip of 66 cells: green = done, red = missed, gray = today.
-- **Progress screen** (tap the Day X card): overall score, totals, and each habit's strip and %.
-- **End of round.** After day 66 you get your results (overall and per habit), they're saved
-  under *Past rounds*, and the next 66 days start straight away.
+  midnight, a red "Day locks in …" warning appears if anything due today is still unchecked.
+- **Progress tab:** this week's average weight, the change from last week's average, a line chart
+  of weekly averages, and each habit's 66-day % with its day strip (green = done, red = missed,
+  faded = not scheduled).
 - **Missions.** Habits with a duration start a countdown when tapped and check themselves off
-  when time is up. There's no finishing early, only **Give up**. Habits without one check off instantly.
-- **Edit** to add, rename, delete, reorder (↑ ↓), move between groups, and set or remove a duration.
-  New habits count from the day you add them. Deleting a habit keeps the days it already missed
-  in your score, so it can't be used to hide misses.
+  when time is up. There's no finishing early, only **Give up**. A finished mission needs a second
+  tap to uncheck. Habits without a duration check off instantly.
+- **Edit** to add, rename, delete, reorder (↑ ↓), move between groups, pick days, and set or remove
+  a duration.
 
 ## How to use it
 
@@ -35,8 +40,10 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
 | An unchecked habit (no timer) | Checked off for today |
 | An unchecked mission (▶) | Countdown starts; it checks itself off when it ends |
 | A running mission | **Keep going** or **Give up** (not done) |
-| A checked habit | Unchecked (today only), with an **Undo** button for a few seconds |
-| The **Day X of 66** card | Progress screen with every habit's record |
+| A checked habit | Unchecked (today only), with an **Undo** button for a few seconds. Missions ask for a second tap first |
+| **Weigh in** | Enter today's weight; saving checks it off. Tap again to change or remove it |
+| A **Makeup** (weekends) | Starts the makeup mission; when it ends, the missed session counts as done |
+| **Today / Progress** (bottom) | Switch between the checklist and your progress |
 | **Edit** | Add / change habits. ↑ ↓ reorder; at the top or bottom of a group they hop into the next group |
 
 ## Files
@@ -158,5 +165,5 @@ old format to the new one. Before migrating, the app copies the old data to
   ringer switch is on silent, and iPhones don't allow vibration from web apps (Android does).
 - **Missions that run past midnight** count for the day they were started.
 - The day locks at **local midnight** on your phone.
-- **If you stop using the app** for a whole round, it doesn't log a 0% round; a new round
-  starts the next time you open it.
+- **Weights stay on the phone** with the rest of your data. Progress shows weekly averages,
+  not daily numbers.
