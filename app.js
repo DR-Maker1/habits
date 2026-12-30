@@ -114,8 +114,19 @@ function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-/** Local calendar day as YYYY-MM-DD. These strings sort in date order. */
-function dayKey(d = new Date()) {
+/** The day ends at 5am, not midnight: until then, a late night still counts for the day before. */
+const DAY_ENDS_AT = 5;
+
+/** A moment as the day it counts for: its date, or the date before when it's before 5am. */
+function appDate(time = Date.now()) {
+  const d = new Date(time);
+  if (d.getHours() < DAY_ENDS_AT) d.setDate(d.getDate() - 1);
+  return d;
+}
+
+/** A date as YYYY-MM-DD (these strings sort in date order). With no argument: today, as the
+    app counts days (so at 1am it's still yesterday). */
+function dayKey(d = appDate()) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
@@ -196,10 +207,11 @@ function formatMinutes(min) {
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
-function minutesToMidnight() {
-  const now = new Date();
-  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-  return Math.max(1, Math.ceil((midnight - now) / 60_000));
+/** Minutes until today locks: 5am after it. */
+function minutesLeftToday() {
+  const end = keyToDate(shiftDay(dayKey(), 1));
+  end.setHours(DAY_ENDS_AT, 0, 0, 0);
+  return Math.max(1, Math.ceil((end - Date.now()) / 60_000));
 }
 
 
@@ -604,7 +616,7 @@ function clean(data) {
           ? {
             start: t.start,
             end: t.end,
-            day: isDayKey(t.day) ? t.day : dayKey(new Date(t.start)),
+            day: isDayKey(t.day) ? t.day : dayKey(appDate(t.start)),
             ...(isDayKey(t.makeupFor) ? { makeupFor: t.makeupFor } : {}),
           }
           : null,
@@ -930,7 +942,7 @@ function render() {
   applyTheme();
   rollWindows();
   renderedDay = dayKey();
-  $('#dateLabel').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  $('#dateLabel').textContent = keyToDate(dayKey()).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   $('#title').textContent = view === 'today' ? greeting() : TITLES[view];
 
   const toggle = $('#editToggle');
@@ -1020,23 +1032,117 @@ function renderToday() {
   } else if (!items.length) {
     page.append(el('p', { class: 'empty' }, 'Nothing scheduled today.'));
   }
+  const yesterday = yesterdaySection(today);
+  if (yesterday) page.append(yesterday);
 
   updateSummary();
   updateCountdowns();
 }
 
+/* Yesterday: for a day that ended before you could log it. Anything due yesterday that wasn't
+   checked off is listed at the bottom of Today, and can still be checked off. One day back only. */
+
+const fixedYesterday = new Set(); // "day|id" checked off for yesterday since the app opened: stays listed, checked
+
+/** The Today row for a habit on `day`: its regular row, or its row on the Yesterday list. */
+const rowId = (h, day) => (day === dayKey() ? h.id : `yesterday:${h.id}`);
+
+function yesterdayItems(today) {
+  const y = shiftDay(today, -1);
+  return state.habits.filter((h) => h.added <= y && isScheduled(h, y)
+    && !(h.timer && h.timer.day === y) // still running: it'll count for yesterday when it ends
+    && (!completedOn(h, y) || fixedYesterday.has(`${y}|${h.id}`)));
+}
+
+function yesterdaySection(today) {
+  const list = yesterdayItems(today);
+  if (!list.length) return null;
+  const y = shiftDay(today, -1);
+  const missed = list.filter((h) => !completedOn(h, y)).length;
+  return el('section', { class: 'group yesterday is-later' },
+    el('h2', { class: 'group-title' },
+      el('span', { class: 'group-icon' }, 'Yesterday'),
+      el('span', { class: 'group-count' }, missed ? `${missed} missed` : 'Fixed ✓')),
+    el('ul', { class: 'habits' }, ...list.map((h) => el('li', {}, yesterdayRow(h, y, today)))),
+  );
+}
+
+function yesterdayRow(h, y, today) {
+  const done = completedOn(h, y);
+  const meta = done
+    ? statusMeta(h, h.start ? windowStats(h, h.start, today) : null)
+    : el('span', { class: 'meta' }, el('span', { class: 'miss-text' }, 'Missed'));
+  return el('button', {
+    type: 'button',
+    class: ['habit', 'is-yesterday', 'no-strip', done && 'is-done'].filter(Boolean).join(' '),
+    'data-id': rowId(h, y),
+    'data-yesterday': h.id,
+    'aria-label': `${h.name}, yesterday, ${done ? 'checked off' : 'missed, tap if you did it'}`,
+  },
+    el('span', { class: 'check', 'aria-hidden': 'true' }, done ? icon('check') : null),
+    el('span', { class: 'body' },
+      el('span', { class: 'name' }, h.name),
+      withSession(h, y, meta)),
+    el('span', { class: 'side' }),
+  );
+}
+
+/** Check a habit off (or not) for a day. Yesterday's stays on the Yesterday list once checked
+    off there, and a 66-day round that already ended over it gets its result redone. */
+function logDay(h, day, done) {
+  setDone(h, day, done);
+  if (day === dayKey()) return;
+  if (done) fixedYesterday.add(`${day}|${h.id}`);
+  for (const r of h.results) {
+    if (day < r.start || day > r.end) continue;
+    const s = windowStats(h, r.start, shiftDay(r.end, 1));
+    Object.assign(r, { done: s.done, scheduled: s.scheduled, pct: s.pct, built: s.pct != null && s.pct >= BUILT_PCT });
+  }
+}
+
+/** Yesterday's rows: Gym opens yesterday's workout, a weigh-in asks for yesterday's weight,
+    anything else (missions too: the time was already put in) just checks off. */
+function tapYesterday(id) {
+  const h = findHabit(id);
+  if (!h) return;
+  if (uncheckArmed) setUncheckArmed(null);
+  const y = shiftDay(dayKey(), -1);
+  if (h.workout) {
+    openWorkout(h, y, null);
+    return;
+  }
+  if (h.kind === 'weight') {
+    openWeighIn(h, y);
+    return;
+  }
+  const done = !doneOn(h, y);
+  logDay(h, y, done);
+  save();
+  render();
+  if (done) {
+    flashDone(rowId(h, y));
+    return;
+  }
+  toast(`Unchecked ${h.name} for yesterday`, 'Undo', () => {
+    logDay(h, y, true);
+    save();
+    render();
+    flashDone(rowId(h, y));
+  });
+}
+
 function updateSummary() {
   if (view !== 'today') return;
   const today = dayKey();
-  // Quiet by default: only says something when everything's done, or in the last 3 hours.
-  // Optional makeups don't count.
+  // Quiet by default: only says something when everything's done, or from 9pm on (the day
+  // locks at 5am). Optional makeups don't count.
   const due = state.habits.filter((h) => isDue(h, today));
   const left = due.filter((h) => !doneOn(h, today)).length;
-  const mins = minutesToMidnight();
+  const mins = minutesLeftToday();
   const summary = $('#summary');
   let text = '';
   if (due.length && !left) text = 'All done ✓';
-  else if (left && mins <= 180) text = `Day locks in ${Math.floor(mins / 60) ? `${Math.floor(mins / 60)}h ` : ''}${mins % 60}m`;
+  else if (left && mins <= 8 * 60) text = `Day locks in ${Math.floor(mins / 60) ? `${Math.floor(mins / 60)}h ` : ''}${mins % 60}m`;
   summary.textContent = text;
   summary.hidden = !text;
   summary.classList.toggle('all-done', Boolean(due.length && !left));
@@ -1716,7 +1822,9 @@ $('#todayView').addEventListener('click', (e) => {
     return;
   }
   const row = e.target.closest('.habit');
-  if (row) tapHabit(row.dataset.id, row.dataset.makeup || null);
+  if (!row) return;
+  if (row.dataset.yesterday) tapYesterday(row.dataset.yesterday);
+  else tapHabit(row.dataset.id, row.dataset.makeup || null);
 });
 
 /* A finished mission took real time, so one stray tap shouldn't throw it away:
@@ -1842,11 +1950,13 @@ function tapMakeup(h, missed, confirmed) {
 const weightSheet = $('#weightSheet');
 const weightInput = $('#weightValue');
 let weighHabitId = null;
+let weighDay = null;
 
-function openWeighIn(h) {
-  const today = dayKey();
+function openWeighIn(h, day = dayKey()) {
   weighHabitId = h.id;
-  const current = state.weights[today];
+  weighDay = day;
+  $('#weightTitle').textContent = day === dayKey() ? 'Weigh in' : 'Yesterday’s weight';
+  const current = state.weights[day];
   weightInput.value = current != null ? fmtLb(current) : '';
   $('#weightError').textContent = '';
   $('#weightRemove').hidden = current == null;
@@ -1862,21 +1972,21 @@ $('#weightForm').addEventListener('submit', (e) => {
     weightInput.focus();
     return;
   }
-  const today = dayKey();
+  const day = weighDay;
   const h = findHabit(weighHabitId);
-  state.weights[today] = round1(lb);
-  if (h) setDone(h, today, true);
+  state.weights[day] = round1(lb);
+  if (h) logDay(h, day, true);
   save();
   weightSheet.close();
   render();
-  if (h) flashDone(h.id);
+  if (h) flashDone(rowId(h, day));
 });
 
 $('#weightRemove').addEventListener('click', () => {
-  const today = dayKey();
+  const day = weighDay;
   const h = findHabit(weighHabitId);
-  delete state.weights[today];
-  if (h) setDone(h, today, false);
+  delete state.weights[day];
+  if (h) logDay(h, day, false);
   save();
   weightSheet.close();
   render();
@@ -1908,15 +2018,15 @@ function settleTimers() {
     const { day, end, makeupFor } = h.timer;
     h.timer = null;
     if (makeupFor) h.makeups[makeupFor] = day; // counts as the missed session
-    else setDone(h, day, true);
-    finished.push({ h, late: now - end });
+    else logDay(h, day, true);
+    finished.push({ h, day, late: now - end });
   }
   if (!finished.length) return;
 
   save();
   if (missionId && finished.some((f) => f.h.id === missionId)) closeMission();
   render();
-  for (const f of finished) flashDone(f.h.id, 'Mission complete ✓');
+  for (const f of finished) flashDone(rowId(f.h, f.day), 'Mission complete ✓');
 
   // Only chime if we caught the finish live (not when reopening the app later),
   // and not when the iPhone's own timer is about to ring for it.
@@ -1927,7 +2037,7 @@ let tickTimer = null;
 
 function tick() {
   clearTimeout(tickTimer);
-  settleTimers(); // first, so a mission that ran past midnight counts for the day it started
+  settleTimers(); // first, so a mission that ran past 5am counts for the day it started
   settleRest();
   if (dayKey() !== renderedDay || partOfDay() !== themePart) render(); // new day or new part of the day
   updateCountdowns();
@@ -2000,7 +2110,7 @@ function closeWorkout() {
 }
 
 workoutSheet.addEventListener('close', () => {
-  if (!workout) return;
+  if (!workout || workoutSheet.open) return; // already handled, or a late event after it reopened
   closeWorkout(); // closed with Escape or the backdrop
   render();
 });
@@ -2031,6 +2141,10 @@ function ensureLog(session) {
 }
 
 const workoutDone = (h) => (workout.forDay ? h.makeups[workout.forDay] === workout.day : doneOn(h, workout.day));
+
+/** The Gym mission running for the workout that's open (not today's, when yesterday's is open). */
+const workoutTimer = (h) => (h.timer && h.timer.day === workout.day
+  && (h.timer.makeupFor || null) === (workout.forDay || null) ? h.timer : null);
 
 function renderWorkout() {
   const h = findHabit(workout.habitId);
@@ -2305,18 +2419,19 @@ function paintWorkoutHead() {
   const h = findHabit(workout.habitId);
   if (!h) { closeWorkout(); return; }
   const done = workoutDone(h);
-  const running = Boolean(h.timer);
+  const timer = workoutTimer(h);
+  const running = Boolean(timer);
   $('#workoutDay').textContent = workout.forDay
     ? `Makeup for ${WEEKDAYS_LONG[weekday(workout.forDay)]}`
-    : WEEKDAYS_LONG[weekday(workout.day)];
+    : workout.day === dayKey() ? WEEKDAYS_LONG[weekday(workout.day)] : `Yesterday · ${WEEKDAYS_LONG[weekday(workout.day)]}`;
   const time = $('#workoutTime');
   time.classList.toggle('is-done', done && !running);
-  time.textContent = running ? formatClock(h.timer.end - Date.now()) : done ? 'Done ✓' : '';
+  time.textContent = running ? formatClock(timer.end - Date.now()) : done ? 'Done ✓' : '';
   const bar = $('#workoutProgress');
   bar.hidden = !running;
   if (running) {
-    const span = Math.max(1, h.timer.end - h.timer.start);
-    bar.style.setProperty('--p', String(Math.min(1, Math.max(0, 1 - (h.timer.end - Date.now()) / span))));
+    const span = Math.max(1, timer.end - timer.start);
+    bar.style.setProperty('--p', String(Math.min(1, Math.max(0, 1 - (timer.end - Date.now()) / span))));
   }
   const quit = $('#workoutQuit');
   quit.hidden = !running && !done;
@@ -2334,24 +2449,25 @@ function setQuitArmed(on) {
 
 /** Finish: Gym counts for the day (or for the missed day) even with time left on the mission. */
 $('#workoutFinish').addEventListener('click', () => {
+  if (!workout) return;
   const h = findHabit(workout.habitId);
   if (!h) return;
   const { day, forDay } = workout;
   const session = workoutSession();
   const log = session ? ensureLog(session) : null;
-  const timerWas = h.timer;
+  const timerWas = workoutTimer(h);
   if (log) log.finished = Date.now();
-  h.timer = null;
+  if (timerWas) h.timer = null;
   if (forDay) h.makeups[forDay] = day;
-  else setDone(h, day, true);
+  else logDay(h, day, true);
   save();
   closeWorkout();
   render();
-  flashDone(h.id, 'Workout complete ✓');
+  flashDone(rowId(h, day), 'Workout complete ✓');
   celebrate();
   toast(`${h.name} done`, 'Undo', () => {
     if (forDay) delete h.makeups[forDay];
-    else setDone(h, day, false);
+    else logDay(h, day, false);
     if (timerWas && timerWas.end > Date.now()) h.timer = timerWas; // the mission picks up where it was
     if (log) log.finished = null;
     save();
@@ -2362,15 +2478,17 @@ $('#workoutFinish').addEventListener('click', () => {
 
 /** Give up (mission running) or Uncheck (done): both take a second tap. Logged sets stay. */
 $('#workoutQuit').addEventListener('click', () => {
+  if (!workout) return;
   if (!quitArmed) {
     setQuitArmed(true);
     return;
   }
   const h = findHabit(workout.habitId);
   const { day, forDay } = workout;
+  const running = h && workoutTimer(h);
   closeWorkout();
   if (!h) return;
-  if (h.timer) {
+  if (running) {
     h.timer = null;
     save();
     render();
@@ -2380,17 +2498,17 @@ $('#workoutQuit').addEventListener('click', () => {
   const log = state.workouts[day];
   const finished = log ? log.finished : null;
   if (forDay) delete h.makeups[forDay];
-  else setDone(h, day, false);
+  else logDay(h, day, false);
   if (log) log.finished = null;
   save();
   render();
   toast(`Unchecked ${h.name}`, 'Undo', () => {
     if (forDay) h.makeups[forDay] = day;
-    else setDone(h, day, true);
+    else logDay(h, day, true);
     if (log) log.finished = finished;
     save();
     render();
-    flashDone(h.id);
+    flashDone(rowId(h, day));
   });
 });
 

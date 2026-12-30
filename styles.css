@@ -840,6 +840,9 @@ details.past summary::-webkit-details-marker { display: none; }
 }
 .makeup-tag { background: var(--surface-2); color: var(--accent-ink); }
 
+/* Yesterday: what was due yesterday and not checked off, still fixable today. */
+.group.yesterday { margin-top: 28px; }
+
 .built-text { color: var(--good); font-weight: 600; }
 .tag.built-tag { background: transparent; color: var(--good); padding: 0; }
 

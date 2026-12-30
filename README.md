@@ -16,7 +16,7 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
 - **Your own 66 days per habit.** Each habit's 66-day window starts the day it was added.
   Its completion % = days completed ÷ days scheduled so far, rounded *down* (100% only if you've
   missed nothing) and colored: green 90%+, amber 75–89%, red below 75%. Today only counts once
-  it's checked; unchecked habits become misses at midnight. Nothing ever resets.
+  it's checked; unchecked habits become misses when the day ends at 5am. Nothing ever resets.
 - **Built.** When a habit's 66 days end at 90% or better, it's marked **Built ✓**. Below that,
   you see the final % and can start a new 66 days (right away, or later from Progress).
 - **Gym** is a 60-minute mission on Mon, Tue, Thu and Fri. On Saturday and Sunday, if a session
@@ -39,8 +39,14 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
   under **Edit**). Tap **+20g**, **+30g**, **+45g** or **Custom**; **Undo** takes back the last
   amount. Reaching the target gets the same glow and check as finishing a habit. It starts at
   zero every day. No food logging, just grams.
-- **Today's checklist** grouped into Morning, Midday and Night. In the last 3 hours before
-  midnight, a red "Day locks in …" warning appears if anything due today is still unchecked.
+- **Today's checklist** grouped into Morning, Midday and Night. From 9pm, a red "Day locks in …"
+  warning counts down to 5am if anything due today is still unchecked.
+- **The day ends at 5am**, not midnight, so a late night still counts for the day before
+  (checked off at 1am, it's still yesterday's).
+- **Yesterday.** Anything due yesterday that wasn't checked off is listed at the bottom of Today,
+  marked **Missed**. If you did it, tap it to check it off for yesterday (a mission doesn't
+  re-run its timer; Gym opens yesterday's workout; Weigh in asks for yesterday's weight). Only
+  one day back, so it stays strict.
 - **Progress tab:** this week's average weight, the change from last week's average, a line chart
   of weekly averages, how many days this week you hit your protein target (with your average on
   the days you logged any), the top set over time for Bench press, Back squat, Overhead press and Trap
@@ -63,6 +69,7 @@ Plain HTML, CSS and JavaScript. No frameworks, no backend, no accounts.
 | A checked habit | Unchecked (today only), with an **Undo** button for a few seconds. Missions ask for a second tap first |
 | **Weigh in** | Enter today's weight; saving checks it off. Tap again to change or remove it |
 | **+20g / +30g / +45g / Custom** (Protein) | Adds to today's protein. **Undo** removes the last one |
+| A habit under **Yesterday** | Checked off for yesterday (no timer). Gym opens yesterday's workout; Weigh in asks for yesterday's weight. Tap again to uncheck, with **Undo** |
 | A **Makeup** (weekends) | Starts the makeup mission; when it ends, the missed session counts as done |
 | **Gym** | Starts the 60-minute mission and opens the workout. **Close** leaves it running; tap Gym again to come back |
 | ✓ next to a set | Logs it and starts the rest countdown. Tap a logged ✓ again to undo it |
@@ -189,8 +196,8 @@ old format to the new one. Before migrating, the app copies the old data to
   (unless the iPhone timer above is on). Web apps
   can't run in the background or schedule alerts. On iPhone, the chime is silenced when the
   ringer switch is on silent, and iPhones don't allow vibration from web apps (Android does).
-- **Missions that run past midnight** count for the day they were started.
-- The day locks at **local midnight** on your phone.
+- **Missions that run past 5am** count for the day they were started.
+- The day locks at **5am local time** on your phone.
 - **Weights stay on the phone** with the rest of your data. Progress shows weekly averages,
   not daily numbers.
 - **Workouts are saved per day** and keep their exercise names, so renaming or removing an
